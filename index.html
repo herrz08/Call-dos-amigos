@@ -186,6 +186,10 @@
   .tile .etiqueta svg{width:15px;height:15px}
   .tile .etiqueta .mudo{color:var(--vermelho)}
   .tile .etiqueta .transmitindo{color:var(--verde)}
+  .selo-estado{flex:none;font-size:10.5px;font-weight:700;letter-spacing:.02em;border-radius:999px;padding:1px 7px;line-height:1.5}
+  .selo-estado.transmitindo-selo{background:rgba(35,165,90,.9);color:#fff}
+  .selo-estado.telando-selo{background:rgba(124,92,255,.92);color:#fff}
+  #listaParticipantes .selo-estado{font-size:9.5px;padding:0 6px}
   .tile .qualidade{position:absolute;right:10px;top:10px;background:rgba(0,0,0,.6);color:#b5bac1;
     font-size:11.5px;font-weight:600;border-radius:5px;padding:2px 7px}
   .tile .conectando{position:absolute;right:10px;bottom:10px;color:var(--amarelo);font-size:12px;font-weight:600;
@@ -398,6 +402,8 @@
     #modalConfig,#modalTela{padding:10px}
     #grade{padding:10px 10px 4px}
     .tile{border-radius:14px}
+    .tile .etiqueta{left:6px;bottom:6px;gap:4px;font-size:12px;padding:2px 6px;max-width:calc(100% - 12px)}
+    .selo-estado{font-size:9.5px;padding:0 5px}
     #barraControles{padding:6px 8px calc(10px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
     #pilula{border-radius:20px}
     #topo{padding:0 8px 0 12px;gap:6px}
@@ -662,7 +668,7 @@
 const $ = (id) => document.getElementById(id);
 /* versão do site: trocar a cada publicação — aparece no diagnóstico e na
    presença, pra os dois lados conferirem que estão na mesma versão (Ctrl+F5) */
-const VERSAO = "12";
+const VERSAO = "13";
 $("versaoCantinho").textContent="v"+VERSAO;
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 
@@ -670,7 +676,7 @@ const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const eu = {
   id: Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4),
   nome: "", sala: "", naCall: false,
-  micOn: true, camOn: false, telaOn: false, surdo: false,
+  micOn: true, camOn: false, telaOn: false, surdo: false, telando: null, entrouEm: 0,
 };
 const prefs = { micId:"", camId:"", saidaId:"", qualidade:"normal", eco:true, ruido:true, ganho:true, volMic:100, facing:"user", stats:false, telaAcesa:(window.matchMedia&&matchMedia("(pointer:coarse)").matches)||/Android|iPhone|iPad/i.test(navigator.userAgent) };
 const QUALIDADES = {
@@ -685,7 +691,7 @@ let streamLocal = new MediaStream();   // mic + câmera (mesmo stream pros pares
 let trackMic = null, trackCam = null;
 let trackMicEnvio = null, ganhoMic = null, fonteMic = null;  // mic com volume aplicado (o que vai pros pares)
 let streamTela = null;                  // transmissão de tela
-let antiRetorno = false;                // transmitindo COM som: call silenciada pra mim (corta o retorno)
+let antiRetorno = false;                // transmitindo COM som: call em 35% pra mim (ducking, mata o retorno sem ficar surdo)
 let ultimoIdTela = null;                // id do stream de tela (classifica nos pares)
 let ctxAudio = null;                    // p/ detectar quem está falando + teste de som
 let travaTela = null;                    // Wake Lock: tela acesa durante a call
@@ -711,6 +717,43 @@ function banner(texto, comBotao){
   const b=$("banner");
   if(!texto){ b.hidden=true; return; }
   $("bannerTexto").textContent=texto; $("btnBanner").hidden=!comBotao; b.hidden=false;
+}
+
+/* ---------- sons da call (WebAudio, sem arquivo) ---------- */
+function tocarSom(tipo){
+  if(eu.surdo||!eu.naCall) return;               // ensurdecido não ouve aviso nenhum
+  const ctx=garantirCtxAudio(); if(!ctx) return;
+  if(ctx.state==="suspended") ctx.resume().catch(()=>{});
+  const notas={ entrada:[659,880], transmitir:[523,784,1047], parar:[784,523] }[tipo];
+  if(!notas) return;
+  const t0=ctx.currentTime+0.02;
+  notas.forEach((freq,i)=>{
+    const osc=ctx.createOscillator(), g=ctx.createGain();
+    osc.type="sine"; osc.frequency.value=freq;
+    const t=t0+i*0.11;
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(0.055,t+0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+0.16);
+    osc.connect(g); g.connect(ctx.destination);
+    osc.start(t); osc.stop(t+0.18);
+  });
+}
+/* quem eu estou telando: transmissão em foco (palco), tela cheia ou janelinha */
+function atualizarTelando(){
+  let alvo=null;
+  for(const par of pares.values()){
+    if(!par.tileTela) continue;
+    const tile=par.tileTela.tile;
+    if(tile.classList.contains("palco")
+      ||(document.fullscreenElement&&(document.fullscreenElement===tile||tile.contains(document.fullscreenElement)))
+      ||(document.pictureInPictureElement&&tile.contains(document.pictureInPictureElement))){
+      alvo=par.id; break;
+    }
+  }
+  if(alvo!==eu.telando){
+    eu.telando=alvo;
+    anunciarEstado(); sincronizarUI();
+  }
 }
 
 /* ---------- código de sala ---------- */
@@ -1011,7 +1054,8 @@ function criarTile(nome, idDono){
 function etiquetaHTML(nome, estado, sufixo){
   let h='<span class="nome">'+escapar(nome)+(sufixo?" "+escapar(sufixo):"")+"</span>";
   if(estado && !estado.mic) h+='<svg class="ic mudo"><use href="#i-mic-off"/></svg>';
-  if(estado && estado.tela) h+='<svg class="ic transmitindo"><use href="#i-tela"/></svg>';
+  if(estado && estado.tela) h+='<span class="selo-estado transmitindo-selo">transmitindo</span>';
+  if(estado && estado.telando) h+='<span class="selo-estado telando-selo">telando</span>';
   return h;
 }
 function atualizarTileLocal(){
@@ -1021,7 +1065,7 @@ function atualizarTileLocal(){
   if(mostrarCam && tileLocal.video.srcObject?.getVideoTracks()[0]!==trackCam)
     tileLocal.video.srcObject=new MediaStream([trackCam]);
   if(!mostrarCam) tileLocal.video.srcObject=null;
-  tileLocal.etiqueta.innerHTML=etiquetaHTML(eu.nome,{mic:eu.micOn,tela:eu.telaOn},"(você)");
+  tileLocal.etiqueta.innerHTML=etiquetaHTML(eu.nome,{mic:eu.micOn,tela:eu.telaOn,telando:eu.telando},"(você)");
 }
 function mostrarTileTelaLocal(){
   esconderTileTelaLocal();
@@ -1052,10 +1096,11 @@ function atualizarLista(){
     let h='<span class="avatar pequeno" style="background:'+corDe(nome+id)+'">'+escapar(iniciais(nome))+"</span>"
       +'<span class="nome">'+escapar(nome)+"</span>";
     if(estado && !estado.mic) h+='<svg class="ic mini mudo"><use href="#i-mic-off"/></svg>';
-    if(estado && estado.tela) h+='<svg class="ic mini tela"><use href="#i-tela"/></svg>';
+    if(estado && estado.tela) h+='<span class="selo-estado transmitindo-selo">transmitindo</span>';
+    if(estado && estado.telando) h+='<span class="selo-estado telando-selo">telando</span>';
     li.innerHTML=h; ul.appendChild(li);
   };
-  linha(eu.id,eu.nome+" (você)",{mic:eu.micOn,tela:eu.telaOn});
+  linha(eu.id,eu.nome+" (você)",{mic:eu.micOn,tela:eu.telaOn,telando:eu.telando});
   [...pares.values()].sort((a,b)=>a.nome.localeCompare(b.nome))
     .forEach(p=>linha(p.id,p.nome,p.estado));
   atualizarSozinho();
@@ -1079,7 +1124,7 @@ const BROKERS=[
   "wss://test.mosquitto.org:8081/mqtt",
 ];
 function estadoAtual(){
-  return {mic:eu.micOn,cam:eu.camOn,tela:eu.telaOn,telaStreamId:ultimoIdTela,surdo:eu.surdo};
+  return {mic:eu.micOn,cam:eu.camOn,tela:eu.telaOn,telaStreamId:ultimoIdTela,surdo:eu.surdo,telando:eu.telando};
 }
 function ordemDeBrokers(codigo){
   /* mesma sala = mesmo broker primeiro pros dois lados (hash do código):
@@ -1172,8 +1217,13 @@ function receberSinal(m){
       if(!pares.has(m.de) && pares.size>=MAX_PESSOAS-1){
         enviar({tipo:"lotado",para:m.de}); return;
       }
+      const novoOla=!pares.has(m.de);
+      const telaAntesOla=pares.get(m.de)?.estado.tela;
       const par=criarPar(m.de,nome);
       if(m.dados) par.estado=Object.assign(par.estado,m.dados);
+      if(novoOla&&Date.now()-eu.entrouEm>2500) tocarSom("entrada");
+      if(!telaAntesOla&&par.estado.tela&&!novoOla) tocarSom("transmitir");
+      if(telaAntesOla&&!par.estado.tela) tocarSom("parar");
       par.ultimoSinal=Date.now();
       enviar({tipo:"presente",para:m.de,dados:estadoAtual()});
       reorganizarTracks(par); atualizarLista();
@@ -1182,11 +1232,14 @@ function receberSinal(m){
     case "presente": case "estado": case "ping": {
       const novo=!pares.has(m.de);
       if(novo && pares.size>=MAX_PESSOAS-1) return;
+      const telaAntes=pares.get(m.de)?.estado.tela;
       const par=criarPar(m.de,nome);
       if(m.dados) par.estado=Object.assign(par.estado,m.dados);
       par.ultimoSinal=Date.now();
       if(novo && m.tipo!=="presente") enviar({tipo:"presente",para:m.de,dados:estadoAtual()});
-      if(novo) toast(nome+" entrou na call.");
+      if(novo){ toast(nome+" entrou na call."); if(Date.now()-eu.entrouEm>2500) tocarSom("entrada"); }
+      else if(!telaAntes&&par.estado.tela) tocarSom("transmitir");
+      else if(telaAntes&&!par.estado.tela) tocarSom("parar");
       /* o estado diz qual stream é a tela: reclassifica se ele chegou depois das tracks,
          e tira o quadradinho da tela quando a transmissão para */
       reorganizarTracks(par); atualizarLista();
@@ -1409,7 +1462,7 @@ function criarPar(id,nome){
   const pc=new RTCPeerConnection(configIce);
   const par={
     id,nome,pc,polite:eu.id<id,makingOffer:false,ignoreOffer:false,candidatosPendentes:[],
-    estado:{mic:true,cam:false,tela:false,telaStreamId:null},
+    estado:{mic:true,cam:false,tela:false,telaStreamId:null,telando:null},
     ultimoSinal:Date.now(),ultimoRestart:0,
     tracks:[],senderMic:null,senderCam:null,senderTelaVideo:null,senderTelaAudio:null,
     trackMicAtual:null,trackCamAtual:null,trackTelaAtual:null,trackAudioTelaAtual:null,
@@ -1634,14 +1687,17 @@ function reorganizarTracks(par){
     }
   }
   atualizarPar(par);
+  atualizarTelando();
 }
-/* áudio recebido muta se ensurdecido */
+/* áudio recebido: muta se ensurdecido; transmitindo com som, ducking pra
+   35% (ouve os amigos, mas a voz deles não volta forte na captura) */
 function aplicarMuteRecebido(){
-  const mudo=eu.surdo||antiRetorno;
-  document.querySelectorAll("audio[data-remoto]").forEach(el=>{ el.muted=mudo; });
+  document.querySelectorAll("audio[data-remoto]").forEach(el=>{
+    el.muted=eu.surdo; el.volume=antiRetorno?0.35:1;
+  });
 }
 function tocarAudio(el){
-  el.muted=eu.surdo||antiRetorno;
+  el.muted=eu.surdo; el.volume=antiRetorno?0.35:1;
   aplicarSaida(el);
   if(el.srcObject) el.play().catch(()=>{
     banner("O navegador segurou o som da call.",true);
@@ -1714,23 +1770,24 @@ async function iniciarTela(){
     return;
   }
   const q=QUALIDADES[prefs.qualidade].tela;
-  /* Seletor NORMAL do Brave/Chrome: guia, janela ou tela inteira, e o
-     interruptor de áudio dele ("Compartilhar com áudio do sistema") é quem
-     decide o som. Mic sempre aberto e separado, como sempre.
-     Sem retorno: se vier faixa de áudio da transmissão, o som RECEBIDO da
-     call é silenciado pra quem transmite enquanto durar — assim a voz dos
-     amigos não entra na captura e não volta em eco/retorno, e ninguém ouve
-     o mic duplicado dentro da transmissão. Eles ouvem mic + som transmitido. */
+  /* Seletor NORMAL do Brave/Chrome, direto, sem cartão nosso. Áudio pedido
+     preferindo janela/aba SEM áudio do sistema quando o navegador deixar
+     (systemAudio exclude + não oferecer a aba da call), pra voz dos amigos
+     não entrar na captura. Mic sempre aberto e separado.
+     Quem transmite COM som continua ouvindo os amigos: o som recebido cai
+     pra 35% (ducking) enquanto durar — mata o retorno sem ficar surdo. */
   let stream;
   try{
     stream=await navigator.mediaDevices.getDisplayMedia({
       video:{width:{max:q.w},height:{max:q.h},frameRate:{max:q.fps},displaySurface:{ideal:"window"}},
-      audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false},
+      audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:false,suppressLocalAudioPlayback:true},
+      systemAudio:"exclude", selfBrowserSurface:"exclude",
       surfaceSwitching:"include",
     });
   }catch(e){
     if(e&&(e.name==="NotAllowedError"||e.name==="AbortError")){ toast("Transmissão cancelada."); return; }
-    try{ stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true}); }
+    try{ stream=await navigator.mediaDevices.getDisplayMedia({video:true,
+      audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:false}}); }
     catch(e2){
       if(e2&&(e2.name==="NotAllowedError"||e2.name==="AbortError")){ toast("Transmissão cancelada."); return; }
       try{ stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false}); }
@@ -1743,14 +1800,18 @@ async function iniciarTela(){
   antiRetorno=!!faixaAudio;
   aplicarMuteRecebido();
   if(v){ v.contentHint=q.fps>=60?"motion":"detail"; v.addEventListener("ended",()=>pararTela()); }
-  if(faixaAudio) faixaAudio.addEventListener("ended",()=>{
-    if(eu.telaOn&&antiRetorno){ antiRetorno=false; aplicarMuteRecebido();
-      toast("Som da transmissão parou — som da call de volta pra você."); }
-  });
+  if(faixaAudio){
+    /* cancelamento de eco/ruído na faixa da tela, se o navegador aceitar */
+    faixaAudio.applyConstraints({echoCancellation:true,noiseSuppression:true}).catch(()=>{});
+    faixaAudio.addEventListener("ended",()=>{
+      if(eu.telaOn&&antiRetorno){ antiRetorno=false; aplicarMuteRecebido();
+        toast("Som da transmissão parou — volume da call de volta ao normal pra você."); }
+    });
+  }
   anunciarEstado();                       // avisa antes: os pares sabem qual stream é a tela
   for(const par of pares.values()) adicionarTelaAoPar(par);
-  mostrarTileTelaLocal(); sincronizarUI();
-  if(faixaAudio) toast("Transmitindo com som — silenciei a call pra você pra não dar retorno; teu mic segue aberto e eles ouvem você + o som.",6000);
+  mostrarTileTelaLocal(); sincronizarUI(); tocarSom("transmitir");
+  if(faixaAudio) toast("Transmitindo com som — abaixei a call pra 35% pra você pra matar o retorno; você segue ouvindo os amigos e teu mic aberto.",6000);
   else toast("Transmitindo sem som (o áudio não foi ligado no seletor) — teu mic segue aberto.");
 }
 function pararTela(){
@@ -1765,8 +1826,8 @@ function pararTela(){
   if(streamTela) streamTela.getTracks().forEach(t=>t.stop());
   streamTela=null;
   aplicarMuteRecebido();
-  if(tinhaAntiRetorno) toast("Transmissão parada — som da call de volta pra você.");
-  esconderTileTelaLocal(); sincronizarUI(); anunciarEstado();
+  if(tinhaAntiRetorno) toast("Transmissão parada — volume da call de volta ao normal pra você.");
+  esconderTileTelaLocal(); sincronizarUI(); anunciarEstado(); tocarSom("parar");
 }
 
 /* ---------- ensordecer ---------- */
@@ -1775,7 +1836,7 @@ function alternarSurdo(){
   if(eu.surdo&&eu.micOn) desligarMic();
   aplicarMuteRecebido();
   sincronizarUI(); anunciarEstado();
-  toast(eu.surdo?"Você está ensurdecido: não ouve ninguém e seu microfone desligou.":(antiRetorno?"Ensordecer desligado, mas a call segue silenciada pra você enquanto transmitir com som (anti-retorno).":"Som de volta."));
+  toast(eu.surdo?"Você está ensurdecido: não ouve ninguém e seu microfone desligou.":(antiRetorno?"Ensordecer desligado — a call segue em 35% pra você enquanto transmitir com som (anti-retorno).":"Som de volta."));
 }
 
 /* ---------- chat ---------- */
@@ -1881,7 +1942,7 @@ async function entrar(){
     btn.disabled=false; btn.querySelector("span").textContent="Entrar na call";
     return;
   }
-  eu.naCall=true;
+  eu.naCall=true; eu.entrouEm=Date.now(); eu.telando=null;
   $("lobby").hidden=true; $("sala").hidden=false;
   $("tituloTopo").textContent="call-"+codigo.toLowerCase();
   $("nomeCanalVoz").textContent="call-"+codigo.toLowerCase();
@@ -1912,7 +1973,7 @@ async function entrar(){
 }
 function sairDaCall(avisar){
   if(avisar!==false) enviar({tipo:"saiu"});
-  eu.naCall=false;
+  eu.naCall=false; eu.telando=null;
   pararTela();
   for(const id of [...pares.keys()]) removerPar(id);
   if(cliente){ try{ cliente.end(true); }catch(e){} cliente=null; }
@@ -2220,7 +2281,11 @@ $("grade").addEventListener("click",e=>{
   const jaPalco=tile.classList.contains("palco");
   document.querySelectorAll(".tile.palco").forEach(t=>t.classList.remove("palco"));
   if(!jaPalco) tile.classList.add("palco");
+  atualizarTelando();
 });
+document.addEventListener("fullscreenchange",atualizarTelando);
+document.addEventListener("enterpictureinpicture",atualizarTelando,true);
+document.addEventListener("leavepictureinpicture",atualizarTelando,true);
 $("grade").addEventListener("dblclick",e=>{
   const tile=e.target.closest(".tile"); if(!tile) return;
   if(tile.requestFullscreen) tile.requestFullscreen().catch(()=>{});
