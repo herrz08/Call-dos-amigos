@@ -523,7 +523,7 @@
         <button id="btnCopiarLinkLobby" type="button"><svg class="ic"><use href="#i-copiar"/></svg>Copiar código da sala</button>
         <button id="btnEntrar"><svg class="ic cheio"><use href="#i-entrar"/></svg><span>Entrar na call</span></button>
         <p id="erroLobby" role="alert"></p>
-        <p class="dica-lobby">Funciona melhor com <b>até 6 pessoas</b>. Transmitir a tela com ou sem som (mic aberto, sem retorno) funciona no <b>PC (Brave/Chrome)</b>; no celular dá pra entrar, falar, ligar a câmera e assistir. No celular, instala na tela inicial (Configurações → Celular e segundo plano) e usa a <b>janelinha</b> pra trocar de app sem a call morrer — site não segura o mic em segundo plano igual app nativo.</p>
+        <p class="dica-lobby">Funciona melhor com <b>até 6 pessoas</b>. Transmitir a tela direto pelo seletor do navegador, com som e mic aberto sem retorno, funciona no <b>PC (Brave/Chrome)</b>; no celular dá pra entrar, falar, ligar a câmera e assistir. No celular, instala na tela inicial (Configurações → Celular e segundo plano) e usa a <b>janelinha</b> pra trocar de app sem a call morrer — site não segura o mic em segundo plano igual app nativo.</p>
       </div>
     </section>
 
@@ -559,19 +559,6 @@
       <button id="btnEnviar" type="submit" title="Enviar" aria-label="Enviar mensagem"><svg class="ic"><use href="#i-enviar"/></svg></button>
     </form>
   </aside>
-</div>
-
-<!-- escolha da transmissão -->
-<div id="modalTela" hidden role="dialog" aria-modal="true" aria-labelledby="tituloTela">
-  <div class="cartao-tela">
-    <h2 id="tituloTela">Transmitir a tela</h2>
-    <p>Com som, escolhe a <b>janela</b> do jogo/vídeo (ou a aba dele): o som vem só dela, teu mic continua aberto separado e não dá retorno. Tela inteira pode devolver a voz da call em eco.</p>
-    <div class="opcoes-tela">
-      <button class="opcao-tela" id="btnTelaComSom" type="button"><b>Transmitir com som</b><span>Som da janela/aba escolhida + teu microfone, sem ouvir teu mic de novo dentro da transmissão.</span></button>
-      <button class="opcao-tela" id="btnTelaSemSom" type="button"><b>Transmitir sem som</b><span>Só a imagem. Teu mic continua aberto pra falar, sem retorno garantido.</span></button>
-    </div>
-    <button class="btn-cancelar-tela" id="btnTelaCancelar" type="button">Cancelar</button>
-  </div>
 </div>
 
 <!-- configurações -->
@@ -675,7 +662,7 @@
 const $ = (id) => document.getElementById(id);
 /* versão do site: trocar a cada publicação — aparece no diagnóstico e na
    presença, pra os dois lados conferirem que estão na mesma versão (Ctrl+F5) */
-const VERSAO = "2026-12-25.11";
+const VERSAO = "12";
 $("versaoCantinho").textContent="v"+VERSAO;
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 
@@ -698,6 +685,7 @@ let streamLocal = new MediaStream();   // mic + câmera (mesmo stream pros pares
 let trackMic = null, trackCam = null;
 let trackMicEnvio = null, ganhoMic = null, fonteMic = null;  // mic com volume aplicado (o que vai pros pares)
 let streamTela = null;                  // transmissão de tela
+let antiRetorno = false;                // transmitindo COM som: call silenciada pra mim (corta o retorno)
 let ultimoIdTela = null;                // id do stream de tela (classifica nos pares)
 let ctxAudio = null;                    // p/ detectar quem está falando + teste de som
 let travaTela = null;                    // Wake Lock: tela acesa durante a call
@@ -1175,7 +1163,7 @@ function receberSinal(m){
     if(m.versao!==VERSAO && !parExistente.avisouVersao){
       parExistente.avisouVersao=true;
       toast(parExistente.nome+" está numa versão diferente do site ("+(m.versao||"antiga, sem versão")
-        +"). Pede pra ele dar Ctrl+F5 na página e entrar de novo — versão diferente quebra a conexão.",9000);
+        +"). O site dele se atualiza sozinho em até 1 minuto; se não atualizar, pede pra ele recarregar a página.",9000);
     }
   }
   const nome=String(m.nome||"Amigo").slice(0,24);
@@ -1649,11 +1637,11 @@ function reorganizarTracks(par){
 }
 /* áudio recebido muta se ensurdecido */
 function aplicarMuteRecebido(){
-  const mudo=eu.surdo;
+  const mudo=eu.surdo||antiRetorno;
   document.querySelectorAll("audio[data-remoto]").forEach(el=>{ el.muted=mudo; });
 }
 function tocarAudio(el){
-  el.muted=eu.surdo;
+  el.muted=eu.surdo||antiRetorno;
   aplicarSaida(el);
   if(el.srcObject) el.play().catch(()=>{
     banner("O navegador segurou o som da call.",true);
@@ -1718,83 +1706,57 @@ function adicionarTelaAoPar(par){
 }
 function pedirTransmissao(){
   if(eu.telaOn){ pararTela(); return; }
-  if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){
-    toast("Este navegador não deixa transmitir a tela; câmera e voz funcionam. Pra transmitir, usa o Brave ou o Chrome no PC (ou um navegador de celular que suporte).",7000);
-    return;
-  }
-  $("modalTela").hidden=false;
-  $("btnTelaComSom").focus();
+  iniciarTela();   /* direto pro seletor normal do navegador, sem cartão nosso */
 }
-function fecharEscolhaTela(){ $("modalTela").hidden=true; }
-async function iniciarTela(comSom){
-  fecharEscolhaTela();
+async function iniciarTela(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){
     toast("Este navegador não deixa transmitir a tela; câmera e voz funcionam. Pra transmitir, usa o Brave ou o Chrome no PC (ou um navegador de celular que suporte).",7000);
     return;
   }
   const q=QUALIDADES[prefs.qualidade].tela;
-  /* Com som sem retorno: o áudio capturado tem que ser SÓ da janela/aba
-     escolhida. systemAudio:"exclude" tira o áudio do sistema (que traria a
-     voz da call de volta em eco e o mic duplicado dentro da transmissão),
-     selfBrowserSurface:"exclude" impede escolher esta aba da call, e
-     monitorTypeSurfaces:"exclude" tira a tela inteira do seletor — sobra
-     janela/aba, que é onde o som vem limpo. O mic vai separado, como sempre,
-     e NÃO muta: dá pra falar junto com o som do jogo/vídeo.
-     preferCurrentTab fica de fora de propósito: a aba atual é a da call. */
-  const opcoes={
-    video:{width:{max:q.w},height:{max:q.h},frameRate:{max:q.fps},displaySurface:{ideal:"window"}},
-    audio:comSom?{echoCancellation:false,noiseSuppression:false,autoGainControl:false}:false,
-    systemAudio:"exclude", selfBrowserSurface:"exclude",
-    monitorTypeSurfaces:comSom?"exclude":"include", surfaceSwitching:"include",
-  };
+  /* Seletor NORMAL do Brave/Chrome: guia, janela ou tela inteira, e o
+     interruptor de áudio dele ("Compartilhar com áudio do sistema") é quem
+     decide o som. Mic sempre aberto e separado, como sempre.
+     Sem retorno: se vier faixa de áudio da transmissão, o som RECEBIDO da
+     call é silenciado pra quem transmite enquanto durar — assim a voz dos
+     amigos não entra na captura e não volta em eco/retorno, e ninguém ouve
+     o mic duplicado dentro da transmissão. Eles ouvem mic + som transmitido. */
   let stream;
   try{
-    stream=await navigator.mediaDevices.getDisplayMedia(opcoes);
+    stream=await navigator.mediaDevices.getDisplayMedia({
+      video:{width:{max:q.w},height:{max:q.h},frameRate:{max:q.fps},displaySurface:{ideal:"window"}},
+      audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false},
+      surfaceSwitching:"include",
+    });
   }catch(e){
     if(e&&(e.name==="NotAllowedError"||e.name==="AbortError")){ toast("Transmissão cancelada."); return; }
-    /* navegador antigo pode recusar as opções novas: tenta de novo mantendo
-       as proteções anti-retorno que ele aceitar */
-    try{
-      stream=await navigator.mediaDevices.getDisplayMedia({
-        video:{displaySurface:{ideal:"window"}},
-        audio:comSom, systemAudio:"exclude", selfBrowserSurface:"exclude",
-      });
-    }catch(e2){
+    try{ stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true}); }
+    catch(e2){
       if(e2&&(e2.name==="NotAllowedError"||e2.name==="AbortError")){ toast("Transmissão cancelada."); return; }
-      try{ stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:comSom}); }
+      try{ stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false}); }
       catch(e3){ toast("Não consegui capturar a tela neste navegador."); return; }
     }
   }
   const v=stream.getVideoTracks()[0];
-  const superficie=(v&&v.getSettings&&v.getSettings().displaySurface)||"";
-  let faixaAudio=stream.getAudioTracks()[0]||null;
-  if(!comSom){
-    stream.getAudioTracks().forEach(t=>{ t.stop(); stream.removeTrack(t); }); /* sem som = sem retorno, garantido */
-    faixaAudio=null;
-  }else if(faixaAudio){
-    const rotulo=(faixaAudio.label||"").toLowerCase();
-    const audioDoSistema=superficie==="monitor"||rotulo.includes("system")||rotulo.includes("sistema");
-    if(audioDoSistema){
-      /* o navegador devolveu áudio do sistema mesmo com as proteções: esse
-         som traria a voz da call de volta (retorno/eco e mic duplicado).
-         Tira só o som da transmissão e mantém imagem + mic aberto. */
-      faixaAudio.stop(); stream.removeTrack(faixaAudio); faixaAudio=null;
-      toast("O navegador capturou o som do sistema inteiro, que devolveria a voz da call em eco — tirei o som da transmissão pra não dar retorno. Teu mic segue aberto. Pra transmitir com som, escolhe a janela do jogo/vídeo ou a aba dele, não a tela inteira.",9000);
-    }
-  }
+  const faixaAudio=stream.getAudioTracks()[0]||null;
   streamTela=stream; ultimoIdTela=stream.id; eu.telaOn=true;
+  antiRetorno=!!faixaAudio;
   aplicarMuteRecebido();
   if(v){ v.contentHint=q.fps>=60?"motion":"detail"; v.addEventListener("ended",()=>pararTela()); }
+  if(faixaAudio) faixaAudio.addEventListener("ended",()=>{
+    if(eu.telaOn&&antiRetorno){ antiRetorno=false; aplicarMuteRecebido();
+      toast("Som da transmissão parou — som da call de volta pra você."); }
+  });
   anunciarEstado();                       // avisa antes: os pares sabem qual stream é a tela
   for(const par of pares.values()) adicionarTelaAoPar(par);
   mostrarTileTelaLocal(); sincronizarUI();
-  if(comSom&&faixaAudio) toast("Transmitindo com som da janela/aba — teu mic continua aberto separado, sem retorno.");
-  else if(comSom) toast("Transmitindo sem o som da janela: este navegador não entregou o áudio dela (em alguns, som só vem compartilhando a aba). Teu mic continua aberto.",8000);
-  else toast("Transmitindo sua tela sem som — sem retorno. Teu mic continua aberto pra falar.");
+  if(faixaAudio) toast("Transmitindo com som — silenciei a call pra você pra não dar retorno; teu mic segue aberto e eles ouvem você + o som.",6000);
+  else toast("Transmitindo sem som (o áudio não foi ligado no seletor) — teu mic segue aberto.");
 }
 function pararTela(){
   if(!eu.telaOn&&!streamTela) return;
   eu.telaOn=false;
+  const tinhaAntiRetorno=antiRetorno; antiRetorno=false;
   for(const par of pares.values()){
     for(const chave of ["senderTelaVideo","senderTelaAudio"]){
       if(par[chave]){ try{ par.pc.removeTrack(par[chave]); }catch(e){} par[chave]=null; }
@@ -1803,6 +1765,7 @@ function pararTela(){
   if(streamTela) streamTela.getTracks().forEach(t=>t.stop());
   streamTela=null;
   aplicarMuteRecebido();
+  if(tinhaAntiRetorno) toast("Transmissão parada — som da call de volta pra você.");
   esconderTileTelaLocal(); sincronizarUI(); anunciarEstado();
 }
 
@@ -1812,7 +1775,7 @@ function alternarSurdo(){
   if(eu.surdo&&eu.micOn) desligarMic();
   aplicarMuteRecebido();
   sincronizarUI(); anunciarEstado();
-  toast(eu.surdo?"Você está ensurdecido: não ouve ninguém e seu microfone desligou.":"Som de volta.");
+  toast(eu.surdo?"Você está ensurdecido: não ouve ninguém e seu microfone desligou.":(antiRetorno?"Ensordecer desligado, mas a call segue silenciada pra você enquanto transmitir com som (anti-retorno).":"Som de volta."));
 }
 
 /* ---------- chat ---------- */
@@ -2055,7 +2018,7 @@ async function recuperarMidiaAoVoltar(){
   if(recuperou){ anunciarEstado(); sincronizarUI(); toast("Voltou: microfone/câmera recuperados sem sair da call."); }
 }
 document.addEventListener("visibilitychange",()=>{
-  if(document.visibilityState==="visible") recuperarMidiaAoVoltar();
+  if(document.visibilityState==="visible"){ recuperarMidiaAoVoltar(); verificarAtualizacaoSite(); }
   /* hidden: o navegador pode pausar mic/câmera — nada a forçar aqui;
      a recuperação acontece ao voltar (acima). */
 });
@@ -2139,10 +2102,6 @@ $("btnMicPainel").addEventListener("click",alternarMic);
 $("btnCam").addEventListener("click",alternarCam);
 $("btnCamLobby").addEventListener("click",alternarCam);
 $("btnTela").addEventListener("click",pedirTransmissao);
-$("btnTelaComSom").addEventListener("click",()=>iniciarTela(true));
-$("btnTelaSemSom").addEventListener("click",()=>iniciarTela(false));
-$("btnTelaCancelar").addEventListener("click",fecharEscolhaTela);
-$("modalTela").addEventListener("click",e=>{ if(e.target===$("modalTela")) fecharEscolhaTela(); });
 $("btnVirarCam").addEventListener("click",virarCamera);
 $("btnVirarCamConfig").addEventListener("click",virarCamera);
 $("btnPip").addEventListener("click",alternarJanelinha);
@@ -2269,7 +2228,7 @@ $("grade").addEventListener("dblclick",e=>{
 
 /* atalhos de teclado */
 document.addEventListener("keydown",e=>{
-  if(e.key==="Escape"){ fecharConfig(); fecharEscolhaTela(); $("barraLateral").classList.remove("aberta"); return; }
+  if(e.key==="Escape"){ fecharConfig(); $("barraLateral").classList.remove("aberta"); return; }
   if(!eu.naCall||e.metaKey||e.ctrlKey||e.altKey) return;
   const alvo=e.target;
   if(alvo&&(/INPUT|SELECT|TEXTAREA/.test(alvo.tagName))) return;
@@ -2279,6 +2238,38 @@ document.addEventListener("keydown",e=>{
   else if(k==="t") pedirTransmissao();
 });
 window.addEventListener("beforeunload",()=>{ if(eu.naCall) enviar({tipo:"saiu"}); });
+
+/* ---------- site se atualiza sozinho ----------
+   Compara a versão desta página com version.json publicado (sem cache).
+   Versão nova: avisa e recarrega sozinho mantendo a sala (#sala= fica na
+   URL); se estava em call, guarda nome/sala/mic/câmera e reentra sozinho
+   depois do reload. Trava anti-loop: se o CDN ainda servir a página velha,
+   não recarrega de novo pra mesma versão por 3 minutos. */
+let atualizandoSite=false;
+async function verificarAtualizacaoSite(){
+  if(atualizandoSite||location.protocol==="file:") return;
+  try{
+    const r=await fetch("version.json?t="+Date.now(),{cache:"no-store"});
+    if(!r.ok) return;
+    const j=await r.json();
+    const nova=String((j&&j.versao)!=null?j.versao:"");
+    if(!nova||nova===VERSAO) return;
+    try{
+      const tent=JSON.parse(sessionStorage.getItem("call-atualizou")||"null");
+      if(tent&&tent.versao===nova&&Date.now()-tent.quando<180000) return;
+      sessionStorage.setItem("call-atualizou",JSON.stringify({versao:nova,quando:Date.now()}));
+    }catch(e){}
+    atualizandoSite=true;
+    try{
+      if(eu.naCall) sessionStorage.setItem("call-reentrar",
+        JSON.stringify({nome:eu.nome,sala:eu.sala,micOn:eu.micOn,camOn:eu.camOn}));
+    }catch(e){}
+    toast("Versão nova (v"+nova+") — atualizando sozinho"+(eu.naCall?", já volto pra call…":"…"),4000);
+    setTimeout(()=>location.reload(),eu.naCall?1800:700);
+  }catch(e){ /* sem rede/sem version.json: segue na versão atual */ }
+}
+setInterval(verificarAtualizacaoSite,60000);
+setTimeout(verificarAtualizacaoSite,4000);
 
 /* ---------- início ---------- */
 (function iniciar(){
@@ -2292,6 +2283,18 @@ window.addEventListener("beforeunload",()=>{ if(eu.naCall) enviar({tipo:"saiu"})
   atualizarPrevia();
   sincronizarUI();
   prepararIce(); testarRelay();
+  try{
+    const voltar=JSON.parse(sessionStorage.getItem("call-reentrar")||"null");
+    if(voltar&&voltar.sala){
+      sessionStorage.removeItem("call-reentrar");
+      $("inputNome").value=voltar.nome||"";
+      $("inputSala").value=voltar.sala;
+      eu.micOn=voltar.micOn!==false; eu.camOn=!!voltar.camOn;
+      sincronizarUI();
+      toast("Atualizado pra v"+VERSAO+" — voltando pra call…");
+      entrar();
+    }
+  }catch(e){}
 })();
 /* colou outro link de convite na mesma aba: troca a sala sem recarregar */
 window.addEventListener("hashchange",()=>{

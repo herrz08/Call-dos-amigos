@@ -2,7 +2,7 @@
    Cache só da casca (index/manifest/ícones); a call em si é WebRTC ao vivo
    e nunca passa por cache. Rede primeiro pro index: versão nova entra
    sem esperar; cache é só reserva offline da página. */
-const CACHE = "call-dos-amigos-v9";
+const CACHE = "call-dos-amigos-v12";
 const CASCA = ["./", "index.html", "manifest.webmanifest", "icone.svg"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CASCA)).then(() => self.skipWaiting()));
@@ -16,6 +16,7 @@ self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return; /* MQTT/TURN/etc: direto */
+  if (/\/(version|android-version)\.json$/.test(url.pathname)) return; /* checagem de atualização: nunca cache */
   e.respondWith(
     fetch(e.request)
       .then((resp) => {
