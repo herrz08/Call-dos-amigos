@@ -540,6 +540,9 @@
    Sem framework: memória e internet no mínimo.
    ===================================================================== */
 const $ = (id) => document.getElementById(id);
+/* versão do site: trocar a cada publicação — aparece no diagnóstico e na
+   presença, pra os dois lados conferirem que estão na mesma versão (Ctrl+F5) */
+const VERSAO = "2026-12-25.2";
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 
 /* ---------- estado ---------- */
@@ -566,7 +569,7 @@ let ctxAudio = null;                    // p/ detectar quem está falando + test
 /* rede */
 let cliente = null, topico = "", brokerAtual = -1, reconectando = false;
 const pares = new Map();                // id -> par
-let timerPing = null, timerLimpeza = null, timerFala = null, timerStats = null;
+let timerPing = null, timerLimpeza = null, timerFala = null, timerStats = null, timerWatchdog = null;
 let naoLidas = 0, chatAberto = false;
 
 const CORES = ["#5865f2","#eb459e","#57f287","#fee75c","#ed4245","#9b59b6","#e67e22","#1abc9c","#3498db","#e91e63"];
@@ -910,12 +913,22 @@ const BROKERS=[
 function estadoAtual(){
   return {mic:eu.micOn,cam:eu.camOn,tela:eu.telaOn,telaStreamId:ultimoIdTela,surdo:eu.surdo};
 }
+function ordemDeBrokers(codigo){
+  /* mesma sala = mesmo broker primeiro pros dois lados (hash do código):
+     broker diferente não vira mais sala fantasma silenciosa */
+  let h=0; for(const c of String(codigo)) h=(h*31+c.charCodeAt(0))>>>0;
+  const inicio=h%BROKERS.length;
+  return BROKERS.map((_,i)=>BROKERS[(inicio+i)%BROKERS.length]);
+}
+function nomeBroker(url){
+  try{ return new URL(url).hostname; }catch(e){ return url||"nenhum"; }
+}
 function enviar(obj){
   if(cliente && cliente.connected){
     /* oferta/resposta/candidatos não podem sumir: QoS 1 confirma a entrega no broker.
        Presença/chat seguem leves em QoS 0. */
     const critico=["descricao","candidato","ola","presente","reiniciar"].includes(obj.tipo);
-    cliente.publish(topico,JSON.stringify(Object.assign({de:eu.id,nome:eu.nome},obj)),
+    cliente.publish(topico,JSON.stringify(Object.assign({de:eu.id,nome:eu.nome,versao:VERSAO},obj)),
       {qos:critico?1:0,retain:false});
   }
 }
@@ -938,10 +951,11 @@ async function conectarSinalizacao(){
 function conectarSinalizacaoInner(){
   return new Promise((resolve,reject)=>{
     if(typeof mqtt==="undefined"){ reject(new Error("sem-mqtt")); return; }
+    const ordem=ordemDeBrokers(eu.sala);
     let tentativa=0;
     const tentar=()=>{
-      if(tentativa>=BROKERS.length){ reject(new Error("sem-broker")); return; }
-      const url=BROKERS[tentativa++];
+      if(tentativa>=ordem.length){ reject(new Error("sem-broker")); return; }
+      const url=ordem[tentativa++];
       const c=mqtt.connect(url,{
         clientId:"callamigos-"+eu.id+"-"+Math.random().toString(36).slice(2,8),
         clean:true, connectTimeout:7000, reconnectPeriod:0, keepalive:30,
@@ -951,7 +965,7 @@ function conectarSinalizacaoInner(){
       const prazo=setTimeout(falhar,8000);
       c.on("connect",()=>{
         clearTimeout(prazo);
-        cliente=c; brokerAtual=tentativa-1;
+        cliente=c; brokerAtual=BROKERS.indexOf(url);
         c.options.reconnectPeriod=3000;
         c.subscribe(topico,{qos:1});
         if(!resolvido){ resolvido=true; resolve(); }
@@ -973,6 +987,17 @@ function conectarSinalizacaoInner(){
 function receberSinal(m){
   if(!m || m.de===eu.id || !eu.naCall) return;
   if(m.para && m.para!==eu.id) return;
+  const parExistente=pares.get(m.de);
+  if(parExistente){
+    parExistente.ultimaSinalizacao=Date.now();
+    parExistente.ultimoTipoSinal=m.tipo||"?";
+    if(m.versao) parExistente.versao=m.versao;
+    if(m.versao!==VERSAO && !parExistente.avisouVersao){
+      parExistente.avisouVersao=true;
+      toast(parExistente.nome+" está numa versão diferente do site ("+(m.versao||"antiga, sem versão")
+        +"). Pede pra ele dar Ctrl+F5 na página e entrar de novo — versão diferente quebra a conexão.",9000);
+    }
+  }
   const nome=String(m.nome||"Amigo").slice(0,24);
   switch(m.tipo){
     case "ola": {
@@ -1002,7 +1027,7 @@ function receberSinal(m){
     case "descricao": {
       if(!pares.has(m.de) && pares.size>=MAX_PESSOAS-1){ enviar({tipo:"lotado",para:m.de}); return; }
       const par=pares.get(m.de)||criarPar(m.de,nome);
-      par.ultimoSinal=Date.now();
+      par.ultimoSinal=Date.now(); par.ultimoProgresso=Date.now();
       receberDescricao(par,m.descricao);
       break;
     }
@@ -1016,7 +1041,10 @@ function receberSinal(m){
         setTimeout(()=>{ if(candidatosOrfaos.get(m.de)===lista) candidatosOrfaos.delete(m.de); },30000);
         return;
       }
-      par.ultimoSinal=Date.now(); par.diag.candidatosRecebidos++;
+      par.ultimoSinal=Date.now();
+      if(par.ignoreOffer) return; /* candidato da oferta ignorada (colisão): não adiciona */
+      par.diag.candidatosRecebidos++;
+      par.ultimoProgresso=Date.now();
       registrarTipoCandidato(par.diag.tiposRemotos,m.candidato);
       if(par.pc.remoteDescription)
         par.pc.addIceCandidate(m.candidato).catch(e=>{ par.diag.ultimoErro="candidato: "+(e&&e.name||e); atualizarDiagnostico(); });
@@ -1078,6 +1106,8 @@ function prepararIce(){
           "turn:staticauth.openrelay.metered.ca:80?transport=tcp",
           "turn:staticauth.openrelay.metered.ca:443",
           "turn:staticauth.openrelay.metered.ca:443?transport=tcp",
+          /* TLS na 443: atravessa rede que bloqueia UDP e TURN comum */
+          "turns:staticauth.openrelay.metered.ca:443?transport=tcp",
         ],
         username:usuario,credential,
       });
@@ -1106,8 +1136,11 @@ async function atualizarDiagnostico(){
   finally{ diagAtualizando=false; if(diagPendente){ diagPendente=false; atualizarDiagnostico(); } }
 }
 async function atualizarDiagnosticoInner(el){
-  if(!pares.size){ el.textContent="Nenhuma ligação ainda. Entra na call com um amigo e volta aqui."; return; }
-  const linhas=[];
+  const cabecalho="minha versão: "+VERSAO+" · sala: "+(eu.sala||"?")
+    +" · broker: "+(brokerAtual>=0?nomeBroker(BROKERS[brokerAtual]):"nenhum")
+    +" · sinalização: "+(cliente&&cliente.connected?"conectada":"caída");
+  if(!pares.size){ el.textContent=cabecalho+"\nNenhuma ligação ainda. Entra na call com um amigo e volta aqui."; return; }
+  const linhas=[cabecalho];
   for(const par of pares.values()){
     let rota="ainda não escolhida";
     try{
@@ -1123,8 +1156,12 @@ async function atualizarDiagnosticoInner(el){
         rota=(l?l.candidateType+"/"+(l.protocol||"?"):"?")+" → "+(r?r.candidateType+"/"+(r.protocol||"?"):"?");
       }
     }catch(e){}
+    const haSinal=par.ultimaSinalizacao?Math.round((Date.now()-par.ultimaSinalizacao)/1000)+"s atrás ("+(par.ultimoTipoSinal||"?")+")":"nunca";
     linhas.push(
-      par.nome+": ligação="+par.pc.connectionState+" · ICE="+par.pc.iceConnectionState
+      par.nome+" (versão "+(par.versao||"antiga/sem versão — pede Ctrl+F5")+")"
+      +" · última sinalização: "+haSinal
+      +" · tentativas do vigia: "+(par.watchdogTentativas||0)+"\n"
+      +"  ligação="+par.pc.connectionState+" · ICE="+par.pc.iceConnectionState
       +" · sinalização="+par.pc.signalingState+"\n"
       +"  candidatos meus: "+resumoTipos(par.diag.tiposLocais)
       +" · recebidos: "+resumoTipos(par.diag.tiposRemotos)+"\n"
@@ -1182,6 +1219,8 @@ function criarPar(id,nome){
     tracks:[],senderMic:null,senderCam:null,senderTelaVideo:null,senderTelaAudio:null,
     trackMicAtual:null,trackCamAtual:null,trackTelaAtual:null,trackAudioTelaAtual:null,
     analisador:null,statsAnterior:null,criadoEm:Date.now(),falhou:false,timerFalha:null,
+    versao:"",avisouVersao:false,ultimaSinalizacao:0,ultimoTipoSinal:"",
+    ultimoProgresso:Date.now(),watchdogTentativas:0,ultimoWatchdog:0,
     diag:{tiposLocais:{},tiposRemotos:{},candidatosEnviados:0,candidatosRecebidos:0,
       descricoesEnviadas:0,descricoesRecebidas:0,ultimoErro:""},
     ...criarTile(nome,id), tileTela:null,
@@ -1257,7 +1296,8 @@ function criarPar(id,nome){
   pc.onconnectionstatechange=()=>{
     if(pc.connectionState==="failed") reiniciarIce(par);
     if(pc.connectionState==="connected"){
-      par.falhou=false; clearTimeout(par.timerFalha);
+      par.falhou=false; par.watchdogTentativas=0; par.ultimoProgresso=Date.now();
+      clearTimeout(par.timerFalha);
       aplicarLimitesPar(par); /* agora os limites pegam de verdade */
     }
     if(pc.connectionState==="failed") par.falhou=true;
@@ -1296,19 +1336,54 @@ async function receberDescricao(par,descricao){
 }
 function reiniciarIce(par){
   const agora=Date.now();
-  if(agora-par.ultimoRestart<10000) return;
+  if(agora-par.ultimoRestart<5000) return;
   par.ultimoRestart=agora;
   try{ par.pc.restartIce(); }catch(e){}
 }
 function reiniciarPar(par,avisar){
-  const {id,nome,estado}=par;
+  const {id,nome,estado,versao}=par;
   if(avisar!==false) enviar({tipo:"reiniciar",para:id});
   removerPar(id);
   const novo=criarPar(id,nome);
   novo.estado=Object.assign(novo.estado,estado);
+  novo.versao=versao||"";
   novo.ultimoSinal=Date.now();
   reorganizarTracks(novo); atualizarLista(); atualizarDiagnostico();
   toast("Tentando conectar com "+nome+" de novo…");
+}
+/* vigia: par em new/connecting há mais de 12 s sem progresso (descrição ou
+   candidato recebido — ping de presença NÃO conta) tenta de novo com
+   backoff, em vez de ficar "conectando..." pra sempre esperando o botão */
+function vigiaConexao(){
+  const agora=Date.now();
+  for(const par of [...pares.values()]){
+    const st=par.pc.connectionState;
+    if(st==="connected"||st==="closed") continue;
+    if(agora-par.ultimoProgresso<12000) continue;
+    const esperas=[12000,18000,27000,40000,60000];
+    if(par.watchdogTentativas>=esperas.length){ par.falhou=true; atualizarPar(par); continue; }
+    if(agora-par.ultimoWatchdog<esperas[par.watchdogTentativas]) continue;
+    par.ultimoWatchdog=agora;
+    par.watchdogTentativas++;
+    par.diag.ultimoErro="vigia: tentativa "+par.watchdogTentativas+" (sem progresso há "
+      +Math.round((agora-par.ultimoProgresso)/1000)+"s)";
+    if(par.watchdogTentativas===1){
+      /* oferta pode ter se perdido ou o outro lado não respondeu: reapresenta
+         e republica a oferta local se ela ainda está pendente */
+      enviar({tipo:"ola",dados:estadoAtual()});
+      if(par.pc.signalingState==="have-local-offer"&&par.pc.localDescription){
+        par.diag.descricoesEnviadas++;
+        enviar({tipo:"descricao",para:par.id,descricao:ajustarSdp(par.pc.localDescription)});
+      }
+    } else if(par.watchdogTentativas===3){
+      reiniciarPar(par,true); /* recria dos dois lados, coordenado por sinal */
+    } else {
+      reiniciarIce(par); /* nova coleta ICE + renegociação (polite/impolite decide) */
+      if(par.pc.signalingState==="stable") enviar({tipo:"ola",dados:estadoAtual()});
+    }
+    atualizarDiagnostico();
+  }
+  if(!$("modalConfig").hidden) atualizarDiagnostico();
 }
 function removerPar(id){
   const par=pares.get(id); if(!par) return;
@@ -1605,6 +1680,7 @@ async function entrar(){
   },5000);
   timerFala=setInterval(detectarFala,140);
   timerStats=setInterval(atualizarStats,4000);
+  timerWatchdog=setInterval(vigiaConexao,3000);
   btn.disabled=false; btn.querySelector("span").textContent="Entrar na call";
   sincronizarUI(); atualizarPrevia();
   toast("Você entrou! Pra chamar os amigos, manda o link da sala — ele termina com #sala="+codigo+" — ou o código "+codigo+" junto com o link desta página.");
@@ -1615,8 +1691,8 @@ function sairDaCall(avisar){
   pararTela();
   for(const id of [...pares.keys()]) removerPar(id);
   if(cliente){ try{ cliente.end(true); }catch(e){} cliente=null; }
-  [timerPing,timerLimpeza,timerFala,timerStats].forEach(t=>t&&clearInterval(t));
-  timerPing=timerLimpeza=timerFala=timerStats=null;
+  [timerPing,timerLimpeza,timerFala,timerStats,timerWatchdog].forEach(t=>t&&clearInterval(t));
+  timerPing=timerLimpeza=timerFala=timerStats=timerWatchdog=null;
   if(tileLocal){ tileLocal.tile.remove(); tileLocal=null; }
   esconderTileTelaLocal();
   $("grade").innerHTML=""; $("mensagens").innerHTML="";
