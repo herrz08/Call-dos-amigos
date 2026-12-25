@@ -260,6 +260,7 @@
   .btn-secundario:hover{background:var(--ativo);color:#fff}
   #medidorMic{height:10px;border-radius:5px;background:#1e1f22;overflow:hidden;margin-top:8px}
   #nivelMic{height:100%;width:0;background:var(--verde);border-radius:5px;transition:width .08s linear}
+  #rngVolMic{width:100%;accent-color:var(--blurple);min-height:32px}
   .interruptor{display:flex;align-items:center;gap:12px;padding:10px 0;cursor:pointer}
   .interruptor .texto{flex:1}
   .interruptor .texto b{display:block;color:var(--titulo);font-size:14.5px;font-weight:600}
@@ -316,11 +317,12 @@
     .tile.palco{height:min(46dvh,480px)}
     #tituloTopo{font-size:14px}
     /* todos os controles cabem na tela, sem rolar de lado */
-    #pilula{overflow-x:visible;gap:0;padding:8px 6px}
-    .controle{font-size:9.5px;padding:0 1px}
-    .controle .bola{width:44px;height:44px}
+    #pilula{overflow-x:visible;gap:0;padding:8px 4px;width:100%}
+    .controle{font-size:9.5px;padding:0 1px;flex:1 1 0;min-width:0}
+    .controle>span:last-child{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .controle .bola{width:42px;height:42px}
     .controle .bola svg{width:21px;height:21px}
-    .controle.sair .bola{width:54px}
+    .controle.sair .bola{width:50px}
   }
 </style>
 </head>
@@ -446,6 +448,7 @@
         <div id="pilula">
           <button class="controle" id="btnMic" aria-pressed="true"><span class="bola"><svg class="ic"><use href="#i-mic"/></svg></span><span>Microfone</span></button>
           <button class="controle desligado" id="btnCam" aria-pressed="false"><span class="bola"><svg class="ic"><use href="#i-cam-off"/></svg></span><span>Câmera</span></button>
+          <button class="controle" id="btnVirarCam" hidden aria-label="Virar câmera frente e trás"><span class="bola"><svg class="ic"><use href="#i-cam"/></svg></span><span>Virar</span></button>
           <button class="controle" id="btnTela" aria-pressed="false"><span class="bola"><svg class="ic"><use href="#i-tela"/></svg></span><span>Transmitir tela</span></button>
           <button class="controle" id="btnFone" aria-pressed="false"><span class="bola"><svg class="ic"><use href="#i-fone"/></svg></span><span>Ensordecer</span></button>
           <button class="controle" id="btnChat" aria-pressed="false"><span class="bola"><svg class="ic"><use href="#i-chat"/></svg></span><span>Chat</span></button>
@@ -486,6 +489,21 @@
       </div>
       <div id="medidorMic" aria-hidden="true"><div id="nivelMic"></div></div>
       <p class="ajuda" id="ajudaMic">Aperta em Testar e fala alguma coisa: a barrinha tem que se mexer.</p>
+      <label for="rngVolMic">Volume do microfone: <span id="valVolMic">100%</span></label>
+      <input type="range" id="rngVolMic" min="0" max="200" step="5" value="100">
+      <p class="ajuda">Sensibilidade da tua voz pros amigos. Aplica na hora, sem sair da call; a barrinha acima mostra o nível já com esse volume.</p>
+      <label class="interruptor">
+        <span class="texto"><b>Cancelamento de eco</b><span>Tira o eco da caixa de som voltando pelo microfone.</span></span>
+        <input type="checkbox" id="chkEco" checked><span class="trilho"></span>
+      </label>
+      <label class="interruptor">
+        <span class="texto"><b>Supressão de ruído</b><span>Diminui ventilador, teclado e barulho de fundo.</span></span>
+        <input type="checkbox" id="chkRuido" checked><span class="trilho"></span>
+      </label>
+      <label class="interruptor">
+        <span class="texto"><b>Ganho automático</b><span>O navegador ajusta o volume da voz sozinho.</span></span>
+        <input type="checkbox" id="chkGanho" checked><span class="trilho"></span>
+      </label>
 
       <h3>Saída de som</h3>
       <label for="selSaida">Dispositivo de saída</label>
@@ -499,6 +517,10 @@
       <label for="selCam">Dispositivo de câmera</label>
       <select id="selCam"><option value="">Padrão do sistema</option></select>
       <video id="previewConfig" autoplay muted playsinline hidden></video>
+      <div class="linha-config" style="margin-top:8px">
+        <button class="btn-secundario" id="btnVirarCamConfig" type="button">Virar câmera (frente/trás)</button>
+      </div>
+      <p class="ajuda">No celular a câmera funciona normal, frente e trás. Transmitir a tela depende do navegador: se ele não deixar, o botão avisa aqui dentro e voz/câmera seguem funcionando.</p>
 
       <h3>Qualidade e economia</h3>
       <label for="selQualidade">Qualidade da câmera e da transmissão</label>
@@ -509,10 +531,6 @@
       </select>
       <p class="ajuda">A qualidade se ajusta sozinha se a internet apertar, pra call não cair. Voz sempre leve, com cancelamento de eco.</p>
 
-      <label class="interruptor">
-        <span class="texto"><b>Cancelamento de eco e ruído</b><span>Tira o eco da caixa de som e o barulho do ventilador/teclado.</span></span>
-        <input type="checkbox" id="chkEco" checked><span class="trilho"></span>
-      </label>
       <label class="interruptor">
         <span class="texto"><b>Mostrar uso de internet nos vídeos</b><span>Um numerozinho no canto de cada vídeo com quanto está baixando.</span></span>
         <input type="checkbox" id="chkStats"><span class="trilho"></span>
@@ -542,7 +560,7 @@
 const $ = (id) => document.getElementById(id);
 /* versão do site: trocar a cada publicação — aparece no diagnóstico e na
    presença, pra os dois lados conferirem que estão na mesma versão (Ctrl+F5) */
-const VERSAO = "2026-12-25.6";
+const VERSAO = "2026-12-25.7";
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 
 /* ---------- estado ---------- */
@@ -551,7 +569,7 @@ const eu = {
   nome: "", sala: "", naCall: false,
   micOn: true, camOn: false, telaOn: false, surdo: false,
 };
-const prefs = { micId:"", camId:"", saidaId:"", qualidade:"normal", eco:true, stats:false };
+const prefs = { micId:"", camId:"", saidaId:"", qualidade:"normal", eco:true, ruido:true, ganho:true, volMic:100, facing:"user", stats:false };
 const QUALIDADES = {
   economica:{ cam:{w:640,h:360,fps:24,bps:450000},  tela:{w:1280,h:720,fps:30,bps:1400000} },
   normal:   { cam:{w:1280,h:720,fps:30,bps:1100000}, tela:{w:1920,h:1080,fps:30,bps:2600000} },
@@ -562,7 +580,9 @@ const MAX_PESSOAS = 8;
 /* mídia local */
 let streamLocal = new MediaStream();   // mic + câmera (mesmo stream pros pares)
 let trackMic = null, trackCam = null;
+let trackMicEnvio = null, ganhoMic = null, fonteMic = null;  // mic com volume aplicado (o que vai pros pares)
 let streamTela = null;                  // transmissão de tela
+let micMuteAutoTela = false;            // mic mutado automaticamente ao transmitir tela com som (eco)
 let ultimoIdTela = null;                // id do stream de tela (classifica nos pares)
 let ctxAudio = null;                    // p/ detectar quem está falando + teste de som
 
@@ -626,7 +646,7 @@ function mostrarConvite(codigo){
 
 /* ---------- captura de mídia ---------- */
 function restricoesMic(){
-  const a={ echoCancellation:prefs.eco, noiseSuppression:prefs.eco, autoGainControl:true, channelCount:1 };
+  const a={ echoCancellation:prefs.eco, noiseSuppression:prefs.ruido, autoGainControl:prefs.ganho, channelCount:1 };
   if(prefs.micId) a.deviceId={exact:prefs.micId};
   return a;
 }
@@ -634,6 +654,7 @@ function restricoesCam(){
   const q=QUALIDADES[prefs.qualidade].cam;
   const v={ width:{ideal:q.w}, height:{ideal:q.h}, frameRate:{ideal:q.fps,max:q.fps} };
   if(prefs.camId) v.deviceId={exact:prefs.camId};
+  else v.facingMode={ideal:prefs.facing};   // celular: frente (user) / trás (environment)
   return v;
 }
 async function pegarMic(){
@@ -658,10 +679,50 @@ function erroMidia(e, oque){
 async function definirMic(track){
   if(trackMic && trackMic!==track){ streamLocal.removeTrack(trackMic); trackMic.stop(); }
   trackMic=track;
-  if(track){ track.enabled=eu.micOn; if(!streamLocal.getTracks().includes(track)) streamLocal.addTrack(track); }
+  /* volume do mic: passa por um ganho (WebAudio) antes de enviar.
+     Sem AudioContext disponível, envia a track crua (volume 100%). */
+  if(fonteMic){ try{ fonteMic.disconnect(); }catch(e){} fonteMic=null; }
+  if(ganhoMic){ try{ ganhoMic.disconnect(); }catch(e){} ganhoMic=null; }
+  if(trackMicEnvio && trackMicEnvio!==track){ try{ trackMicEnvio.stop(); }catch(e){} }
+  trackMicEnvio=track;
+  if(track){
+    track.enabled=eu.micOn;
+    if(!streamLocal.getTracks().includes(track)) streamLocal.addTrack(track);
+    const ctx=garantirCtxAudio();
+    if(ctx && ctx.state==="suspended"){ try{ await Promise.race([ctx.resume(),new Promise(r=>setTimeout(r,300))]); }catch(e){} }
+    if(ctx && ctx.createMediaStreamDestination && (ctx.state==="running"||prefs.volMic!==100)){
+      try{
+        fonteMic=ctx.createMediaStreamSource(new MediaStream([track]));
+        ganhoMic=ctx.createGain(); ganhoMic.gain.value=prefs.volMic/100;
+        const destino=ctx.createMediaStreamDestination();
+        fonteMic.connect(ganhoMic); ganhoMic.connect(destino);
+        trackMicEnvio=destino.stream.getAudioTracks()[0]||track;
+      }catch(e){ trackMicEnvio=track; }
+    }
+  }
   for(const par of pares.values())
-    if(par.senderMic) { try{ await par.senderMic.replaceTrack(track); }catch(e){} }
+    if(par.senderMic) { try{ await par.senderMic.replaceTrack(trackMicEnvio); }catch(e){} }
   atualizarPrevia(); sincronizarUI();
+}
+function aplicarVolumeMic(){
+  if(ganhoMic) ganhoMic.gain.value=prefs.volMic/100;
+  $("valVolMic").textContent=prefs.volMic+"%";
+}
+async function aplicarPrefsMic(rotulo){
+  if(trackMic){
+    try{ await trackMic.applyConstraints(restricoesMic()); }
+    catch(err){ try{ await definirMic(await pegarMic()); }catch(e2){} }
+  }
+  toast(rotulo);
+}
+async function virarCamera(){
+  const anterior=prefs.facing;
+  prefs.facing=anterior==="user"?"environment":"user";
+  prefs.camId=""; $("selCam").value="";
+  if(!eu.camOn){ toast(prefs.facing==="user"?"Câmera da frente selecionada. Liga a câmera pra ver.":"Câmera de trás selecionada. Liga a câmera pra ver."); return; }
+  try{ const t=await pegarCam(); await definirCam(t);
+    toast(prefs.facing==="user"?"Câmera da frente.":"Câmera de trás."); }
+  catch(e){ prefs.facing=anterior; toast("Este aparelho/navegador não deixou virar a câmera."); }
 }
 async function definirCam(track){
   if(trackCam && trackCam!==track){ streamLocal.removeTrack(trackCam); trackCam.stop(); }
@@ -673,6 +734,7 @@ async function definirCam(track){
 }
 
 async function ligarMic(){
+  micMuteAutoTela=false;   // desmutar manual: a pessoa assumiu, não restaurar depois
   if(trackMic){ trackMic.enabled=true; eu.micOn=true; sincronizarUI(); anunciarEstado(); return true; }
   try{ const t=await pegarMic(); eu.micOn=true; await definirMic(t); anunciarEstado(); listarDispositivos(); return true; }
   catch(e){ toast(erroMidia(e,"microfone")); eu.micOn=false; sincronizarUI(); return false; }
@@ -760,7 +822,7 @@ async function testarMic(){
       analisadorTeste.getByteTimeDomainData(dados);
       let soma=0; for(const v of dados){ const d=(v-128)/128; soma+=d*d; }
       const rms=Math.sqrt(soma/dados.length);
-      $("nivelMic").style.width=clamp(rms*320,0,100)+"%";
+      $("nivelMic").style.width=clamp(rms*(prefs.volMic/100)*320,0,100)+"%";
     },70);
     $("ajudaMic").textContent="Falando… a barrinha verde tem que se mexer. Se não mexer, troca o microfone acima.";
   }catch(e){ toast("Não consegui testar o microfone."); }
@@ -811,6 +873,7 @@ function sincronizarUI(){
   const mic=eu.micOn, cam=eu.camOn, tela=eu.telaOn, surdo=eu.surdo;
   pintarBotao($("btnMic"), mic?"i-mic":"i-mic-off", !mic, false, null, mic);
   pintarBotao($("btnCam"), cam?"i-cam":"i-cam-off", !cam, cam, null, cam);
+  $("btnVirarCam").hidden=!cam;
   pintarBotao($("btnTela"), "i-tela", false, tela, tela?"Parar transmissão":"Transmitir tela", tela);
   pintarBotao($("btnFone"), surdo?"i-fone-off":"i-fone", surdo, false, surdo?"Desensordecer":"Ensordecer", surdo);
   pintarBotao($("btnMicLobby"), mic?"i-mic":"i-mic-off", !mic, false, null, mic);
@@ -1273,7 +1336,7 @@ function criarPar(id,nome){
   const tVideo=pc.addTransceiver("video",{direction:"sendrecv",streams:[streamLocal]});
   par.senderMic=tAudio.sender; par.senderCam=tVideo.sender;
   preferirCodec(tVideo);
-  if(trackMic) par.senderMic.replaceTrack(trackMic).catch(()=>{});
+  if(trackMic) par.senderMic.replaceTrack(trackMicEnvio||trackMic).catch(()=>{});
   if(trackCam&&eu.camOn) par.senderCam.replaceTrack(trackCam).catch(()=>{});
   if(streamTela) adicionarTelaAoPar(par);
 
@@ -1533,7 +1596,7 @@ function adicionarTelaAoPar(par){
 }
 async function iniciarTela(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){
-    toast("Este navegador não deixa transmitir a tela. No PC, usa o Brave ou o Chrome. No celular dá pra assistir e ligar a câmera.",6000);
+    toast("Este navegador não deixa transmitir a tela; câmera e voz funcionam. Pra transmitir, usa o Brave ou o Chrome no PC (ou um navegador de celular que suporte).",7000);
     return;
   }
   const q=QUALIDADES[prefs.qualidade].tela;
@@ -1551,6 +1614,12 @@ async function iniciarTela(){
     catch(e2){ toast("Não consegui capturar a tela neste navegador."); return; }
   }
   streamTela=stream; ultimoIdTela=stream.id; eu.telaOn=true;
+  /* eco: o cancelamento do mic não cobre o áudio da tela (getDisplayMedia);
+     se a tela vem com som e o mic tá aberto, o mic capta a caixa e duplica.
+     Muta automático, avisando; desmutar manual continua liberado. */
+  const telaComSom=stream.getAudioTracks().length>0;
+  if(telaComSom&&eu.micOn){ micMuteAutoTela=true; desligarMic(); }
+  else micMuteAutoTela=false;
   const v=stream.getVideoTracks()[0];
   if(v){ v.contentHint=q.fps>=60?"motion":"detail"; v.addEventListener("ended",()=>pararTela()); }
   anunciarEstado();                       // avisa antes: os pares sabem qual stream é a tela
@@ -1558,6 +1627,7 @@ async function iniciarTela(){
   mostrarTileTelaLocal(); sincronizarUI();
   if(!stream.getAudioTracks().length)
     toast("Tela transmitindo, mas sem som. Pra ter som: para a transmissão, inicia de novo e marca “Compartilhar áudio” na janelinha (escolhendo a tela inteira ou uma aba).",7000);
+  else if(micMuteAutoTela) toast("Transmitindo sua tela com som. Mic mutado pra não dar eco — desmuta se precisar falar.",7000);
   else toast("Transmitindo sua tela com som.");
 }
 function pararTela(){
@@ -1571,6 +1641,10 @@ function pararTela(){
   if(streamTela) streamTela.getTracks().forEach(t=>t.stop());
   streamTela=null;
   esconderTileTelaLocal(); sincronizarUI(); anunciarEstado();
+  /* só restaura se o mute foi automático e a pessoa não mexeu no mic;
+     quem já estava mutado antes continua mutado */
+  if(micMuteAutoTela){ micMuteAutoTela=false;
+    if(eu.naCall&&!eu.micOn&&!eu.surdo){ ligarMic(); toast("Transmissão encerrada — mic de volta."); } }
 }
 
 /* ---------- ensordecer ---------- */
@@ -1798,6 +1872,8 @@ $("btnMicPainel").addEventListener("click",alternarMic);
 $("btnCam").addEventListener("click",alternarCam);
 $("btnCamLobby").addEventListener("click",alternarCam);
 $("btnTela").addEventListener("click",()=>eu.telaOn?pararTela():iniciarTela());
+$("btnVirarCam").addEventListener("click",virarCamera);
+$("btnVirarCamConfig").addEventListener("click",virarCamera);
 $("btnFone").addEventListener("click",alternarSurdo);
 $("btnFonePainel").addEventListener("click",alternarSurdo);
 $("btnSair").addEventListener("click",()=>sairDaCall(true));
@@ -1871,14 +1947,14 @@ $("selQualidade").addEventListener("change",async e=>{
   aplicarLimitesTodos();
   toast("Qualidade ajustada pra "+e.target.selectedOptions[0].textContent.split("—")[0].trim()+".");
 });
-$("chkEco").addEventListener("change",async e=>{
-  prefs.eco=e.target.checked;
-  if(trackMic){
-    try{ await trackMic.applyConstraints(restricoesMic()); }
-    catch(err){ try{ await definirMic(await pegarMic()); }catch(e2){} }
-  }
-  toast(prefs.eco?"Cancelamento de eco e ruído ligado.":"Cancelamento de eco e ruído desligado.");
-});
+$("chkEco").addEventListener("change",e=>{ prefs.eco=e.target.checked;
+  aplicarPrefsMic(prefs.eco?"Cancelamento de eco ligado.":"Cancelamento de eco desligado."); });
+$("chkRuido").addEventListener("change",e=>{ prefs.ruido=e.target.checked;
+  aplicarPrefsMic(prefs.ruido?"Supressão de ruído ligada.":"Supressão de ruído desligada."); });
+$("chkGanho").addEventListener("change",e=>{ prefs.ganho=e.target.checked;
+  aplicarPrefsMic(prefs.ganho?"Ganho automático ligado.":"Ganho automático desligado."); });
+$("rngVolMic").addEventListener("input",e=>{ prefs.volMic=Number(e.target.value)||0; aplicarVolumeMic();
+  if(!ganhoMic&&trackMic) definirMic(trackMic); });   // cria a cadeia de volume se ainda não existia
 $("chkStats").addEventListener("change",e=>{
   prefs.stats=e.target.checked;
   for(const par of pares.values()){ par.qualidade.hidden=!prefs.stats; par.statsAnterior=null; }
