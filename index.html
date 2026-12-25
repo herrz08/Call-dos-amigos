@@ -668,7 +668,7 @@
 const $ = (id) => document.getElementById(id);
 /* versão do site: trocar a cada publicação — aparece no diagnóstico e na
    presença, pra os dois lados conferirem que estão na mesma versão (Ctrl+F5) */
-const VERSAO = "14";
+const VERSAO = "15";
 $("versaoCantinho").textContent="v"+VERSAO;
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 
@@ -691,8 +691,8 @@ let streamLocal = new MediaStream();   // mic + câmera (mesmo stream pros pares
 let trackMic = null, trackCam = null;
 let trackMicEnvio = null, ganhoMic = null, fonteMic = null;  // mic com volume aplicado (o que vai pros pares)
 let streamTela = null;                  // transmissão de tela
-let antiRetorno = false;                // transmitindo COM som: call em 70% pra mim (amigos audíveis, retorno baixo)
 let streamTelaOriginal = null;          // captura bruta (antes do ganho de 80% no áudio da tela)
+let fonteTela = null, ganhoTela = null; // cadeia WebAudio SÓ do áudio da tela (nunca toca no áudio remoto)
 let ultimoIdTela = null;                // id do stream de tela (classifica nos pares)
 let ctxAudio = null;                    // p/ detectar quem está falando + teste de som
 let travaTela = null;                    // Wake Lock: tela acesa durante a call
@@ -1690,15 +1690,17 @@ function reorganizarTracks(par){
   atualizarPar(par);
   atualizarTelando();
 }
-/* áudio recebido: muta se ensurdecido; transmitindo com som, ducking leve pra
-   70% (ouve os amigos, mas a voz deles não volta forte na captura) */
+/* áudio recebido: volume SEMPRE 1, transmitindo ou não — voz dos amigos
+   nunca some nem abaixa por causa da transmissão (sem ducking, sem WebAudio
+   no caminho remoto). Só o ensurdecer muta. */
 function aplicarMuteRecebido(){
   document.querySelectorAll("audio[data-remoto]").forEach(el=>{
-    el.muted=eu.surdo; el.volume=antiRetorno?0.7:1;
+    el.muted=eu.surdo; el.volume=1;
+    if(el.srcObject&&!eu.surdo) el.play().catch(()=>{});
   });
 }
 function tocarAudio(el){
-  el.muted=eu.surdo; el.volume=antiRetorno?0.7:1;
+  el.muted=eu.surdo; el.volume=1;
   aplicarSaida(el);
   if(el.srcObject) el.play().catch(()=>{
     banner("O navegador segurou o som da call.",true);
@@ -1774,19 +1776,22 @@ async function iniciarTela(){
   /* Seletor NORMAL do Brave/Chrome, direto, sem cartão nosso, TUDO liberado:
      tela inteira, janela e guia, com o interruptor de áudio do sistema.
      Mic sempre aberto e separado. Quem transmite COM som continua ouvindo
-     os amigos: recebido em 70% e áudio da tela em 80%, voz por cima. */
+     os amigos no volume normal: áudio da tela em 80%, voz por cima.
+     suppressLocalAudioPlayback NUNCA true: com tela inteira + áudio do
+     sistema, o navegador suprime a reprodução local do som capturado e a
+     voz dos amigos (que sai pelo mesmo sistema) some pra quem transmite. */
   let stream;
   try{
     stream=await navigator.mediaDevices.getDisplayMedia({
       video:{width:{max:q.w},height:{max:q.h},frameRate:{max:q.fps}},
-      audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:false,suppressLocalAudioPlayback:true},
+      audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:false,suppressLocalAudioPlayback:false},
       systemAudio:"include", selfBrowserSurface:"include",
       monitorTypeSurfaces:"include", surfaceSwitching:"include",
     });
   }catch(e){
     if(e&&(e.name==="NotAllowedError"||e.name==="AbortError")){ toast("Transmissão cancelada."); return; }
     try{ stream=await navigator.mediaDevices.getDisplayMedia({video:true,
-      audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:false}}); }
+      audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:false,suppressLocalAudioPlayback:false}}); }
     catch(e2){
       if(e2&&(e2.name==="NotAllowedError"||e2.name==="AbortError")){ toast("Transmissão cancelada."); return; }
       try{ stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false}); }
@@ -1798,25 +1803,28 @@ async function iniciarTela(){
   streamTelaOriginal=stream;
   streamTela=stream;
   if(faixaAudio&&v){
-    try{ /* áudio da tela em 80%: voz dos amigos fica por cima */
-      const ctx=new (window.AudioContext||window.webkitAudioContext)();
-      const fonte=ctx.createMediaStreamSource(new MediaStream([faixaAudio]));
-      const ganho=ctx.createGain(); ganho.gain.value=0.8;
-      const destino=ctx.createMediaStreamDestination();
-      fonte.connect(ganho); ganho.connect(destino);
-      streamTela=new MediaStream([v,destino.stream.getAudioTracks()[0]]);
-    }catch(e){ streamTela=stream; }
+    /* áudio da tela em 80%: voz dos amigos fica por cima. Cadeia separada,
+       só na faixa da tela. Contexto compartilhado e retomado: um contexto
+       novo nasce suspenso depois do seletor e mandaria som de tela mudo.
+       Se não estiver rodando, envia a faixa crua em vez de silêncio. */
+    const ctx=garantirCtxAudio();
+    if(ctx&&ctx.state==="suspended"){ try{ await Promise.race([ctx.resume(),new Promise(r=>setTimeout(r,300))]); }catch(e){} }
+    if(ctx&&ctx.createMediaStreamDestination&&ctx.state==="running"){
+      try{
+        fonteTela=ctx.createMediaStreamSource(new MediaStream([faixaAudio]));
+        ganhoTela=ctx.createGain(); ganhoTela.gain.value=0.8;
+        const destino=ctx.createMediaStreamDestination();
+        fonteTela.connect(ganhoTela); ganhoTela.connect(destino);
+        streamTela=new MediaStream([v,destino.stream.getAudioTracks()[0]]);
+      }catch(e){ fonteTela=null; ganhoTela=null; streamTela=stream; }
+    }
   }
   ultimoIdTela=stream.id; eu.telaOn=true;
-  antiRetorno=!!faixaAudio;
-  aplicarMuteRecebido();
+  aplicarMuteRecebido();   /* garante voz dos amigos em volume 1 e tocando */
   if(v){ v.contentHint=q.fps>=60?"motion":"detail"; v.addEventListener("ended",()=>pararTela()); }
   if(faixaAudio){
-    /* cancelamento de eco/ruído na faixa da tela, se o navegador aceitar */
-    faixaAudio.applyConstraints({echoCancellation:true,noiseSuppression:true}).catch(()=>{});
     faixaAudio.addEventListener("ended",()=>{
-      if(eu.telaOn&&antiRetorno){ antiRetorno=false; aplicarMuteRecebido();
-        toast("Som da transmissão parou — volume da call de volta ao normal pra você."); }
+      if(eu.telaOn) toast("Som da transmissão parou — imagem e voz dos amigos seguem normais.");
     });
   }
   anunciarEstado();                       // avisa antes: os pares sabem qual stream é a tela
@@ -1828,7 +1836,6 @@ async function iniciarTela(){
 function pararTela(){
   if(!eu.telaOn&&!streamTela) return;
   eu.telaOn=false;
-  const tinhaAntiRetorno=antiRetorno; antiRetorno=false;
   for(const par of pares.values()){
     for(const chave of ["senderTelaVideo","senderTelaAudio"]){
       if(par[chave]){ try{ par.pc.removeTrack(par[chave]); }catch(e){} par[chave]=null; }
@@ -1837,8 +1844,9 @@ function pararTela(){
   if(streamTela) streamTela.getTracks().forEach(t=>t.stop());
   if(streamTelaOriginal) streamTelaOriginal.getTracks().forEach(t=>t.stop());
   streamTela=null; streamTelaOriginal=null;
+  if(fonteTela){ try{ fonteTela.disconnect(); }catch(e){} fonteTela=null; }
+  if(ganhoTela){ try{ ganhoTela.disconnect(); }catch(e){} ganhoTela=null; }
   aplicarMuteRecebido();
-  if(tinhaAntiRetorno) toast("Transmissão parada — volume da call de volta ao normal pra você.");
   esconderTileTelaLocal(); sincronizarUI(); anunciarEstado(); tocarSom("parar");
 }
 
@@ -1848,7 +1856,7 @@ function alternarSurdo(){
   if(eu.surdo&&eu.micOn) desligarMic();
   aplicarMuteRecebido();
   sincronizarUI(); anunciarEstado();
-  toast(eu.surdo?"Você está ensurdecido: não ouve ninguém e seu microfone desligou.":(antiRetorno?"Ensordecer desligado — som de volta.":"Som de volta."));
+  toast(eu.surdo?"Você está ensurdecido: não ouve ninguém e seu microfone desligou.":"Som de volta.");
 }
 
 /* ---------- chat ---------- */
