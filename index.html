@@ -182,7 +182,13 @@
   .tile .qualidade{position:absolute;right:10px;top:10px;background:rgba(0,0,0,.6);color:#b5bac1;
     font-size:11.5px;font-weight:600;border-radius:5px;padding:2px 7px}
   .tile .conectando{position:absolute;right:10px;bottom:10px;color:var(--amarelo);font-size:12px;font-weight:600;
-    background:rgba(0,0,0,.6);border-radius:5px;padding:2px 7px}
+    background:rgba(0,0,0,.55);border-radius:6px;padding:3px 7px}
+  .tile .btn-reconectar{position:absolute;right:10px;bottom:10px;background:var(--vermelho);color:#fff;border:0;
+    border-radius:8px;padding:7px 10px;font:600 12px inherit;cursor:pointer;z-index:3}
+  .tile .btn-reconectar:hover{filter:brightness(1.12)}
+  #diagConexao{background:#17181c;border:1px solid var(--borda);border-radius:8px;padding:10px 12px;
+    font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word;
+    max-height:220px;overflow:auto;color:var(--texto2)}
   #sozinho{flex:1 1 100%;text-align:center;color:var(--mutado);padding:8px 16px 0;font-size:14px}
   #sozinho b{color:var(--texto);letter-spacing:.08em}
 
@@ -512,8 +518,12 @@
         <input type="checkbox" id="chkStats"><span class="trilho"></span>
       </label>
 
+      <h3>Diagnóstico da conexão</h3>
+      <p class="ajuda">Se alguém ficar em “conectando…”, abre aqui e manda um print desta parte. Ela mostra o estado da ligação e se a rota direta ou o retransmissor (TURN) apareceu.</p>
+      <div id="diagConexao">Nenhuma ligação ainda.</div>
+
       <div class="nota-config">
-        <b>Como funciona:</b> a ligação é direta entre os computadores de vocês (WebRTC), sem servidor de vídeo no meio — por isso é leve e não tem trava de região. Um servicinho público só apresenta vocês uns aos outros no começo. Grupo ideal: <b>até 6 pessoas</b>; cada pessoa a mais pesa um pouco na internet de todo mundo.
+        <b>Como funciona:</b> a ligação é WebRTC entre os computadores de vocês; se a rede de alguém bloquear o caminho direto, um retransmissor público gratuito carrega a mídia já criptografada — por isso é leve e não tem trava de região. Um servicinho público só apresenta vocês uns aos outros no começo. Grupo ideal: <b>até 6 pessoas</b>; cada pessoa a mais pesa um pouco na internet de todo mundo.
       </div>
     </div>
   </div>
@@ -780,7 +790,7 @@ function garantirCtxAudio(){
 /* abrir/fechar configurações */
 function abrirConfig(){
   $("modalConfig").hidden=false;
-  listarDispositivos(); atualizarPrevia();
+  listarDispositivos(); atualizarPrevia(); atualizarDiagnostico();
 }
 function fecharConfig(){
   $("modalConfig").hidden=true; pararMedidor(); atualizarPrevia();
@@ -901,8 +911,13 @@ function estadoAtual(){
   return {mic:eu.micOn,cam:eu.camOn,tela:eu.telaOn,telaStreamId:ultimoIdTela,surdo:eu.surdo};
 }
 function enviar(obj){
-  if(cliente && cliente.connected)
-    cliente.publish(topico,JSON.stringify(Object.assign({de:eu.id,nome:eu.nome},obj)),{qos:0,retain:false});
+  if(cliente && cliente.connected){
+    /* oferta/resposta/candidatos não podem sumir: QoS 1 confirma a entrega no broker.
+       Presença/chat seguem leves em QoS 0. */
+    const critico=["descricao","candidato","ola","presente","reiniciar"].includes(obj.tipo);
+    cliente.publish(topico,JSON.stringify(Object.assign({de:eu.id,nome:eu.nome},obj)),
+      {qos:critico?1:0,retain:false});
+  }
 }
 function anunciarEstado(){ if(eu.naCall) enviar({tipo:"estado",dados:estadoAtual()}); }
 
@@ -938,7 +953,7 @@ function conectarSinalizacaoInner(){
         clearTimeout(prazo);
         cliente=c; brokerAtual=tentativa-1;
         c.options.reconnectPeriod=3000;
-        c.subscribe(topico,{qos:0});
+        c.subscribe(topico,{qos:1});
         if(!resolvido){ resolvido=true; resolve(); }
         else if(eu.naCall){ // reconectou: se reapresenta pra sala
           reconectando=false; banner(null);
@@ -992,12 +1007,28 @@ function receberSinal(m){
       break;
     }
     case "candidato": {
-      const par=pares.get(m.de); if(!par) return;
-      par.ultimoSinal=Date.now();
+      const par=pares.get(m.de);
+      if(!par){
+        /* candidato pode vencer a presença/descrição no broker: guardar, nunca descartar */
+        const lista=candidatosOrfaos.get(m.de)||[];
+        if(lista.length<100) lista.push(m.candidato);
+        candidatosOrfaos.set(m.de,lista);
+        setTimeout(()=>{ if(candidatosOrfaos.get(m.de)===lista) candidatosOrfaos.delete(m.de); },30000);
+        return;
+      }
+      par.ultimoSinal=Date.now(); par.diag.candidatosRecebidos++;
+      registrarTipoCandidato(par.diag.tiposRemotos,m.candidato);
       if(par.pc.remoteDescription)
-        par.pc.addIceCandidate(m.candidato).catch(()=>{});
+        par.pc.addIceCandidate(m.candidato).catch(e=>{ par.diag.ultimoErro="candidato: "+(e&&e.name||e); atualizarDiagnostico(); });
       else
         par.candidatosPendentes.push(m.candidato); /* chegou antes da descrição: guarda pra depois */
+      atualizarDiagnostico();
+      break;
+    }
+    case "reiniciar": {
+      const par=pares.get(m.de); if(!par) return;
+      toast(par.nome+" pediu pra tentar conectar de novo.");
+      reiniciarPar(par,false);
       break;
     }
     case "chat":
@@ -1016,15 +1047,96 @@ function receberSinal(m){
 }
 
 /* ---------- pares WebRTC (negociação perfeita) ---------- */
-const ICE={
+/* STUN acha o caminho direto. Se os dois lados estiverem atrás de NAT/CGNAT que
+   bloqueia mídia direta, o TURN retransmite (criptografado) — sem ele a presença
+   chega pela sinalização, mas a call fica em "conectando..." pra sempre.
+   A credencial pública fixa antiga do Open Relay saiu da documentação oficial;
+   o caminho sem cadastro documentado hoje é o staticauth: usuário com validade
+   e senha = base64(HMAC-SHA1(segredo público, usuário)), padrão coturn. */
+const candidatosOrfaos=new Map();
+let configIce={
   iceServers:[
     {urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]},
     {urls:"stun:stun.cloudflare.com:3478"},
-    {urls:["turn:openrelay.metered.ca:80","turn:openrelay.metered.ca:443"],
-     username:"openrelayproject",credential:"openrelayproject"},
   ],
-  bundlePolicy:"max-bundle", rtcpMuxPolicy:"require",
+  bundlePolicy:"max-bundle", rtcpMuxPolicy:"require", iceCandidatePoolSize:4,
 };
+let icePronto=null;
+function prepararIce(){
+  if(icePronto) return icePronto;
+  icePronto=(async()=>{
+    try{
+      const usuario=(Math.floor(Date.now()/1000)+6*3600)+":calldosamigos";
+      const enc=new TextEncoder();
+      const chave=await crypto.subtle.importKey("raw",enc.encode("openrelayprojectsecret"),
+        {name:"HMAC",hash:"SHA-1"},false,["sign"]);
+      const assinatura=await crypto.subtle.sign("HMAC",chave,enc.encode(usuario));
+      const credential=btoa(String.fromCharCode(...new Uint8Array(assinatura)));
+      configIce.iceServers.push({
+        urls:[
+          "turn:staticauth.openrelay.metered.ca:80",
+          "turn:staticauth.openrelay.metered.ca:80?transport=tcp",
+          "turn:staticauth.openrelay.metered.ca:443",
+          "turn:staticauth.openrelay.metered.ca:443?transport=tcp",
+        ],
+        username:usuario,credential,
+      });
+    }catch(e){ /* sem WebCrypto: segue só com STUN, o diagnóstico mostra */ }
+    return configIce;
+  })();
+  return icePronto;
+}
+function tipoDoCandidato(c){
+  const texto=typeof c==="string"?c:(c&&c.candidate)||"";
+  const m=texto.match(/ typ (\w+)/); return m?m[1]:null;
+}
+function registrarTipoCandidato(mapa,c){
+  const t=tipoDoCandidato(c); if(t) mapa[t]=(mapa[t]||0)+1;
+}
+function resumoTipos(mapa){
+  const partes=Object.entries(mapa).map(([t,n])=>t+"×"+n);
+  return partes.length?partes.join(", "):"nenhum ainda";
+}
+let diagAtualizando=false, diagPendente=false;
+async function atualizarDiagnostico(){
+  const el=$("diagConexao"); if(!el) return;
+  if(diagAtualizando){ diagPendente=true; return; }
+  diagAtualizando=true;
+  try{ await atualizarDiagnosticoInner(el); }
+  finally{ diagAtualizando=false; if(diagPendente){ diagPendente=false; atualizarDiagnostico(); } }
+}
+async function atualizarDiagnosticoInner(el){
+  if(!pares.size){ el.textContent="Nenhuma ligação ainda. Entra na call com um amigo e volta aqui."; return; }
+  const linhas=[];
+  for(const par of pares.values()){
+    let rota="ainda não escolhida";
+    try{
+      const rel=await par.pc.getStats(); let parEscolhido=null; const candidatos=new Map();
+      rel.forEach(r=>{
+        if(r.type==="local-candidate"||r.type==="remote-candidate") candidatos.set(r.id,r);
+        if(r.type==="transport"&&r.selectedCandidatePairId) parEscolhido=r.selectedCandidatePairId;
+      });
+      let escolhido=parEscolhido?rel.get(parEscolhido):null;
+      if(!escolhido) rel.forEach(r=>{ if(r.type==="candidate-pair"&&(r.nominated||r.selected)&&r.state==="succeeded") escolhido=r; });
+      if(escolhido){
+        const l=candidatos.get(escolhido.localCandidateId), r=candidatos.get(escolhido.remoteCandidateId);
+        rota=(l?l.candidateType+"/"+(l.protocol||"?"):"?")+" → "+(r?r.candidateType+"/"+(r.protocol||"?"):"?");
+      }
+    }catch(e){}
+    linhas.push(
+      par.nome+": ligação="+par.pc.connectionState+" · ICE="+par.pc.iceConnectionState
+      +" · sinalização="+par.pc.signalingState+"\n"
+      +"  candidatos meus: "+resumoTipos(par.diag.tiposLocais)
+      +" · recebidos: "+resumoTipos(par.diag.tiposRemotos)+"\n"
+      +"  ofertas/respostas enviadas="+par.diag.descricoesEnviadas
+      +" recebidas="+par.diag.descricoesRecebidas
+      +" · candidatos enviados="+par.diag.candidatosEnviados
+      +" recebidos="+par.diag.candidatosRecebidos+"\n"
+      +"  rota escolhida: "+rota
+      +(par.diag.ultimoErro?"\n  último erro: "+par.diag.ultimoErro:""));
+  }
+  el.textContent=linhas.join("\n\n");
+}
 function preferirCodec(transceiver){
   try{
     const caps=RTCRtpSender.getCapabilities && RTCRtpSender.getCapabilities("video");
@@ -1062,14 +1174,16 @@ function ajustarSdp(descricao){
 function criarPar(id,nome){
   const existente=pares.get(id);
   if(existente){ if(nome) existente.nome=nome; return existente; }
-  const pc=new RTCPeerConnection(ICE);
+  const pc=new RTCPeerConnection(configIce);
   const par={
     id,nome,pc,polite:eu.id<id,makingOffer:false,ignoreOffer:false,candidatosPendentes:[],
     estado:{mic:true,cam:false,tela:false,telaStreamId:null},
     ultimoSinal:Date.now(),ultimoRestart:0,
     tracks:[],senderMic:null,senderCam:null,senderTelaVideo:null,senderTelaAudio:null,
     trackMicAtual:null,trackCamAtual:null,trackTelaAtual:null,trackAudioTelaAtual:null,
-    analisador:null,statsAnterior:null,
+    analisador:null,statsAnterior:null,criadoEm:Date.now(),falhou:false,timerFalha:null,
+    diag:{tiposLocais:{},tiposRemotos:{},candidatosEnviados:0,candidatosRecebidos:0,
+      descricoesEnviadas:0,descricoesRecebidas:0,ultimoErro:""},
     ...criarTile(nome,id), tileTela:null,
   };
   par.audioMic=document.createElement("audio");
@@ -1079,6 +1193,15 @@ function criarPar(id,nome){
   par.tile.append(par.audioMic,par.audioTela);
   $("grade").appendChild(par.tile);
   pares.set(id,par);
+  const orfaos=candidatosOrfaos.get(id);
+  if(orfaos){ candidatosOrfaos.delete(id); par.candidatosPendentes.push(...orfaos); }
+  /* nada de "conectando..." eterno: 25 s sem fechar vira erro claro com botão */
+  par.timerFalha=setTimeout(()=>{
+    if(pares.get(id)===par&&par.pc.connectionState!=="connected"){
+      par.falhou=true; atualizarPar(par); atualizarDiagnostico();
+      toast("Não conectou com "+par.nome+". Aperta em “Tentar de novo” no quadradinho dele — os dois lados precisam estar na versão nova da página (Ctrl+F5).",8000);
+    }
+  },25000);
 
   const tAudio=pc.addTransceiver("audio",{direction:"sendrecv",streams:[streamLocal]});
   const tVideo=pc.addTransceiver("video",{direction:"sendrecv",streams:[streamLocal]});
@@ -1092,11 +1215,25 @@ function criarPar(id,nome){
     try{
       par.makingOffer=true;
       await pc.setLocalDescription();
+      par.diag.descricoesEnviadas++;
       enviar({tipo:"descricao",para:id,descricao:ajustarSdp(pc.localDescription)});
-    }catch(e){} finally{ par.makingOffer=false; }
+      atualizarDiagnostico();
+    }catch(e){ par.diag.ultimoErro="oferta: "+(e&&e.name||e); atualizarDiagnostico(); }
+    finally{ par.makingOffer=false; }
   };
   pc.onicecandidate=(ev)=>{
-    if(ev.candidate) enviar({tipo:"candidato",para:id,candidato:ev.candidate.toJSON()});
+    if(ev.candidate){
+      par.diag.candidatosEnviados++;
+      registrarTipoCandidato(par.diag.tiposLocais,ev.candidate);
+      enviar({tipo:"candidato",para:id,candidato:ev.candidate.toJSON()});
+    }else{
+      enviar({tipo:"candidato",para:id,candidato:null}); /* fim dos candidatos */
+    }
+    atualizarDiagnostico();
+  };
+  pc.onicecandidateerror=(ev)=>{
+    par.diag.ultimoErro="ICE "+(ev.errorCode||"")+" "+(ev.errorText||"")+" ("+(ev.url||"")+")";
+    atualizarDiagnostico();
   };
   pc.ontrack=(ev)=>{
     const streamId=ev.streams&&ev.streams[0]?ev.streams[0].id:null;
@@ -1114,13 +1251,17 @@ function criarPar(id,nome){
     const st=pc.iceConnectionState;
     if(st==="disconnected"){
       setTimeout(()=>{ if(pares.get(id)===par && pc.iceConnectionState==="disconnected") reiniciarIce(par); },4000);
-    } else if(st==="failed") reiniciarIce(par);
-    atualizarPar(par);
+    } else if(st==="failed"){ par.falhou=true; reiniciarIce(par); }
+    atualizarPar(par); atualizarDiagnostico();
   };
   pc.onconnectionstatechange=()=>{
     if(pc.connectionState==="failed") reiniciarIce(par);
-    if(pc.connectionState==="connected") aplicarLimitesPar(par); /* agora os limites pegam de verdade */
-    atualizarPar(par);
+    if(pc.connectionState==="connected"){
+      par.falhou=false; clearTimeout(par.timerFalha);
+      aplicarLimitesPar(par); /* agora os limites pegam de verdade */
+    }
+    if(pc.connectionState==="failed") par.falhou=true;
+    atualizarPar(par); atualizarDiagnostico();
   };
   aplicarLimitesPar(par);
   atualizarPar(par);
@@ -1130,18 +1271,28 @@ async function receberDescricao(par,descricao){
   if(!descricao) return;
   const pc=par.pc;
   try{
+    par.diag.descricoesRecebidas++;
     const colisao=descricao.type==="offer"&&(par.makingOffer||pc.signalingState!=="stable");
     par.ignoreOffer=!par.polite&&colisao;
-    if(par.ignoreOffer) return;
+    if(par.ignoreOffer){ atualizarDiagnostico(); return; }
+    if(colisao&&par.polite&&pc.signalingState!=="stable"){
+      /* negociação perfeita: o lado educado desfaz a própria oferta antes de aceitar a do outro */
+      try{ await pc.setLocalDescription({type:"rollback"}); }catch(e){}
+    }
     await pc.setRemoteDescription(descricao);
     const pendentes=par.candidatosPendentes.splice(0);
     for(const c of pendentes) pc.addIceCandidate(c).catch(()=>{});
     aplicarLimitesPar(par);
     if(descricao.type==="offer"){
       await pc.setLocalDescription();
+      par.diag.descricoesEnviadas++;
       enviar({tipo:"descricao",para:par.id,descricao:ajustarSdp(pc.localDescription)});
     }
-  }catch(e){ /* negociação refeita no próximo ping/restart */ }
+    atualizarDiagnostico();
+  }catch(e){
+    par.diag.ultimoErro="descrição: "+(e&&e.name||e);
+    atualizarDiagnostico();
+  }
 }
 function reiniciarIce(par){
   const agora=Date.now();
@@ -1149,8 +1300,19 @@ function reiniciarIce(par){
   par.ultimoRestart=agora;
   try{ par.pc.restartIce(); }catch(e){}
 }
+function reiniciarPar(par,avisar){
+  const {id,nome,estado}=par;
+  if(avisar!==false) enviar({tipo:"reiniciar",para:id});
+  removerPar(id);
+  const novo=criarPar(id,nome);
+  novo.estado=Object.assign(novo.estado,estado);
+  novo.ultimoSinal=Date.now();
+  reorganizarTracks(novo); atualizarLista(); atualizarDiagnostico();
+  toast("Tentando conectar com "+nome+" de novo…");
+}
 function removerPar(id){
   const par=pares.get(id); if(!par) return;
+  clearTimeout(par.timerFalha);
   pares.delete(id);
   try{ par.pc.close(); }catch(e){}
   par.tile.remove();
@@ -1214,11 +1376,22 @@ function atualizarPar(par){
   par.video.hidden=!mostrandoCam; par.av.hidden=mostrandoCam;
   par.etiqueta.innerHTML=etiquetaHTML(par.nome,par.estado,"");
   let aviso=par.tile.querySelector(".conectando");
+  let botao=par.tile.querySelector(".btn-reconectar");
   const st=par.pc.connectionState;
-  if(st==="connecting"||st==="new"||st==="disconnected"){
-    if(!aviso){ aviso=document.createElement("span"); aviso.className="conectando"; par.tile.appendChild(aviso); }
-    aviso.textContent=st==="disconnected"?"reconectando…":"conectando…";
-  } else if(aviso) aviso.remove();
+  if(par.falhou&&st!=="connected"){
+    if(aviso) aviso.remove();
+    if(!botao){
+      botao=document.createElement("button"); botao.className="btn-reconectar"; botao.type="button";
+      botao.textContent="Não conectou — tentar de novo";
+      par.tile.appendChild(botao);
+    }
+  }else{
+    if(botao) botao.remove();
+    if(st==="connecting"||st==="new"||st==="disconnected"){
+      if(!aviso){ aviso=document.createElement("span"); aviso.className="conectando"; par.tile.appendChild(aviso); }
+      aviso.textContent=st==="disconnected"?"reconectando…":"conectando…";
+    } else if(aviso) aviso.remove();
+  }
   par.qualidade.hidden=!prefs.stats;
 }
 
@@ -1402,6 +1575,7 @@ async function entrar(){
     if(eu.micOn&&!trackMic) await ligarMic();       // se negar, entra mudo
     if(eu.camOn&&!trackCam) await ligarCam();
     topico="trixx-call-v1/"+codigo;
+    await prepararIce();       /* TURN pronto antes de qualquer par nascer */
     await conectarSinalizacao();
   }catch(e){
     $("erroLobby").textContent="Não consegui conectar no serviço que apresenta vocês (internet ou bloqueio de rede). Confere a conexão e tenta de novo.";
@@ -1611,6 +1785,13 @@ if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener)
 
 /* destacar tile / tela cheia */
 $("grade").addEventListener("click",e=>{
+  const btn=e.target.closest(".btn-reconectar");
+  if(btn){
+    const dono=btn.closest(".tile")?.dataset.dono;
+    const par=dono&&pares.get(dono);
+    if(par) reiniciarPar(par,true);
+    return;
+  }
   const tile=e.target.closest(".tile"); if(!tile) return;
   const jaPalco=tile.classList.contains("palco");
   document.querySelectorAll(".tile.palco").forEach(t=>t.classList.remove("palco"));
@@ -1645,6 +1826,7 @@ window.addEventListener("beforeunload",()=>{ if(eu.naCall) enviar({tipo:"saiu"})
   listarDispositivos();
   atualizarPrevia();
   sincronizarUI();
+  prepararIce();
 })();
 /* colou outro link de convite na mesma aba: troca a sala sem recarregar */
 window.addEventListener("hashchange",()=>{
