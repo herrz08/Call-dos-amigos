@@ -1,0 +1,1662 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>Call dos amigos</title>
+<style>
+  /* ===== Call dos amigos — sala de voz estilo Discord, lite =====
+     Sem framework, sem fonte externa: só o necessário pra call rodar leve. */
+  :root{
+    --rail:#1e1f22; --barra:#2b2d31; --principal:#313338; --topo:#313338;
+    --cartao:#232428; --tile:#1e1f22; --hover:#35373c; --ativo:#404249;
+    --texto:#dbdee1; --titulo:#f2f3f5; --mutado:#949ba4; --fraco:#80848e;
+    --blurple:#5865f2; --blurple-hover:#4752c4; --verde:#23a55a; --vermelho:#f23f43;
+    --amarelo:#f0b232; --linha:rgba(0,0,0,.35); --sombra:0 8px 24px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--principal);color:var(--texto);
+    font:400 15px/1.45 "gg sans","Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
+    overflow:hidden;-webkit-font-smoothing:antialiased}
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:2rem}
+  button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--blurple);outline-offset:2px}
+  input,select{font:inherit;color:var(--titulo);background:#1e1f22;border:1px solid rgba(0,0,0,.4);
+    border-radius:6px;padding:.55rem .7rem;width:100%}
+  input::placeholder{color:var(--fraco)}
+  svg.ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  svg.ic.cheio{fill:currentColor;stroke:none}
+  [hidden]{display:none!important}
+
+  #app{display:flex;height:100dvh;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
+
+  /* ---------- trilho de servidores (esquerda) ---------- */
+  #rail{width:72px;flex:none;background:var(--rail);display:flex;flex-direction:column;align-items:center;
+    padding:12px 0;gap:8px;overflow-y:auto;scrollbar-width:none}
+  #rail::-webkit-scrollbar{display:none}
+  .servidor{position:relative;width:48px;height:48px;border-radius:50%;background:var(--principal);
+    color:var(--texto);display:grid;place-items:center;font-weight:700;font-size:15px;
+    transition:border-radius .15s,background .15s,color .15s}
+  .servidor:hover{border-radius:16px;background:var(--blurple);color:#fff}
+  .servidor.ativo{border-radius:16px;background:var(--blurple);color:#fff}
+  .servidor.ativo::before{content:"";position:absolute;left:-12px;top:50%;transform:translateY(-50%);
+    width:4px;height:40px;border-radius:0 4px 4px 0;background:#fff}
+  .servidor.novo{color:var(--verde);font-size:24px;font-weight:400}
+  .servidor.novo:hover{background:var(--verde);color:#fff}
+  .divisor-rail{width:32px;height:2px;border-radius:1px;background:var(--hover);flex:none}
+
+  /* ---------- barra lateral de canais ---------- */
+  #barraLateral{width:240px;flex:none;background:var(--barra);display:flex;flex-direction:column;min-height:0}
+  #cabecalhoServidor{height:48px;flex:none;display:flex;align-items:center;gap:8px;padding:0 16px;
+    box-shadow:0 1px 0 var(--linha);font-weight:700;color:var(--titulo);font-size:15px;cursor:pointer}
+  #cabecalhoServidor:hover{background:rgba(0,0,0,.12)}
+  #cabecalhoServidor .nome{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #canais{flex:1;overflow-y:auto;padding:12px 8px;scrollbar-width:thin;scrollbar-color:#1a1b1e transparent}
+  .categoria{display:flex;align-items:center;gap:2px;padding:14px 4px 4px;color:var(--mutado);
+    font-size:11px;font-weight:700;letter-spacing:.02em;text-transform:uppercase}
+  .categoria:first-child{padding-top:2px}
+  .canal{display:flex;align-items:center;gap:6px;width:100%;text-align:left;padding:5px 8px;border-radius:4px;
+    color:var(--mutado);font-weight:500;min-height:32px}
+  .canal:hover{background:var(--hover);color:var(--texto)}
+  .canal.ativo{background:var(--ativo);color:#fff}
+  .canal svg{width:20px;height:20px;color:var(--fraco)}
+  .canal.ativo svg{color:var(--texto)}
+  .canal .rotulo{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .canal .contagem{font-size:12px;color:var(--mutado);background:var(--rail);border-radius:8px;padding:0 6px}
+  #listaParticipantes{list-style:none;margin:2px 0 0;padding:0 0 0 26px}
+  #listaParticipantes li{display:flex;align-items:center;gap:8px;padding:3px 8px 3px 4px;border-radius:4px;
+    color:var(--mutado);font-size:14px;font-weight:500}
+  #listaParticipantes li:hover{background:var(--hover);color:var(--texto)}
+  #listaParticipantes .nome{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #listaParticipantes .mini{width:16px;height:16px}
+  #listaParticipantes .mini.mudo{color:var(--vermelho)}
+  #listaParticipantes .mini.tela{color:var(--verde)}
+  .avatar{width:32px;height:32px;flex:none;border-radius:50%;display:grid;place-items:center;
+    color:#fff;font-weight:700;font-size:13px;position:relative;user-select:none}
+  .avatar.pequeno{width:24px;height:24px;font-size:11px}
+  .avatar.falando{box-shadow:0 0 0 2px var(--verde)}
+  .avatar .ponto{position:absolute;right:-1px;bottom:-1px;width:11px;height:11px;border-radius:50%;
+    background:var(--verde);border:2.5px solid var(--barra)}
+  #painelUsuario{flex:none;background:#232428;display:flex;align-items:center;gap:8px;padding:8px}
+  #painelUsuario .quem{flex:1;min-width:0}
+  #painelUsuario .quem b{display:block;color:var(--titulo);font-size:14px;font-weight:600;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #painelUsuario .quem span{display:block;color:var(--mutado);font-size:12px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .btn-icone{width:32px;height:32px;min-height:32px;border-radius:4px;display:grid;place-items:center;color:var(--texto)}
+  .btn-icone:hover{background:var(--hover)}
+  .btn-icone svg{width:20px;height:20px}
+  .btn-icone.desligado{color:var(--vermelho)}
+
+  /* ---------- área principal ---------- */
+  #principal{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--principal)}
+  #topo{height:48px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px 0 16px;
+    box-shadow:0 1px 0 var(--linha)}
+  #topo .hash{color:var(--fraco);width:24px;height:24px}
+  #tituloTopo{font-weight:700;color:var(--titulo);white-space:nowrap}
+  #topo .separador{width:1px;height:24px;background:var(--hover);margin:0 4px}
+  #topo .descricao{color:var(--mutado);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #topo .espaco{flex:1}
+  #codigoTopo{display:flex;align-items:center;gap:8px;background:var(--cartao);border-radius:6px;
+    padding:4px 6px 4px 10px;font-size:13px;color:var(--mutado)}
+  #codigoTopo b{color:var(--titulo);letter-spacing:.08em}
+  #btnCopiarCodigo{display:flex;align-items:center;gap:5px;background:var(--blurple);color:#fff;
+    border-radius:4px;padding:4px 10px;font-size:13px;font-weight:600;min-height:28px}
+  #btnCopiarCodigo:hover{background:var(--blurple-hover)}
+  #btnCopiarCodigo svg{width:15px;height:15px}
+  .btn-topo{position:relative;width:36px;height:36px;min-height:36px;border-radius:6px;
+    display:grid;place-items:center;color:var(--mutado)}
+  .btn-topo:hover{color:var(--texto);background:var(--hover)}
+  .btn-topo.ativo{color:#fff}
+  .selo{position:absolute;top:1px;right:1px;min-width:16px;height:16px;border-radius:8px;
+    background:var(--vermelho);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;padding:0 4px}
+
+  /* ---------- lobby (antes de entrar) ---------- */
+  #lobby{flex:1;overflow-y:auto;display:grid;place-items:center;padding:24px 16px}
+  .cartao-lobby{width:min(440px,100%);background:var(--cartao);border-radius:12px;padding:22px;
+    box-shadow:var(--sombra)}
+  .cartao-lobby h1{margin:0 0 4px;font-size:22px;color:var(--titulo);text-align:center}
+  .cartao-lobby .sub{margin:0 0 18px;text-align:center;color:var(--mutado);font-size:14px}
+  #previewWrap{position:relative;aspect-ratio:16/9;background:#111214;border-radius:10px;overflow:hidden;
+    display:grid;place-items:center;margin-bottom:14px}
+  #previewLobby{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+  #previewAvatar{width:84px;height:84px;border-radius:50%;display:grid;place-items:center;
+    color:#fff;font-size:32px;font-weight:700}
+  #previewNome{position:absolute;left:10px;bottom:10px;background:rgba(0,0,0,.65);color:#fff;
+    font-size:13px;font-weight:600;border-radius:5px;padding:3px 8px;max-width:70%;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .linha-toggles{display:flex;gap:10px;justify-content:center;margin-bottom:18px}
+  .toggle{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--mutado)}
+  .toggle .bola{width:52px;height:52px;border-radius:50%;background:var(--hover);color:#fff;
+    display:grid;place-items:center;transition:background .15s}
+  .toggle .bola:hover{background:var(--ativo)}
+  .toggle.desligado .bola{background:var(--vermelho)}
+  .toggle.ligado .bola{background:var(--verde)}
+  .campo{margin-bottom:14px}
+  .campo label{display:block;font-size:12px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;
+    color:var(--mutado);margin-bottom:6px}
+  .campo .ajuda{font-size:12.5px;color:var(--fraco);margin-top:5px}
+  .linha-sala{display:flex;gap:8px}
+  .linha-sala input{flex:1;text-transform:uppercase;letter-spacing:.14em;font-weight:700;text-align:center}
+  #btnNovaSala{flex:none;background:var(--hover);color:var(--texto);border-radius:6px;padding:0 14px;font-weight:600}
+  #btnNovaSala:hover{background:var(--ativo);color:#fff}
+  #btnCopiarLinkLobby{width:100%;background:var(--blurple);color:#fff;font-weight:700;border-radius:8px;
+    padding:11px;display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:10px}
+  #btnCopiarLinkLobby:hover{background:var(--blurple-hover)}
+  #btnCopiarLinkLobby svg{width:18px;height:18px}
+  #btnEntrar{width:100%;background:var(--verde);color:#fff;font-size:16px;font-weight:700;
+    border-radius:8px;padding:13px;display:flex;align-items:center;justify-content:center;gap:9px}
+  #btnEntrar:hover{filter:brightness(1.1)}
+  #btnEntrar:disabled{opacity:.55;cursor:wait}
+  #erroLobby{color:var(--vermelho);font-size:13.5px;text-align:center;margin:12px 0 0;min-height:1em}
+  .dica-lobby{margin:16px 0 0;font-size:13px;color:var(--mutado);text-align:center;line-height:1.55}
+  .dica-lobby b{color:var(--texto)}
+
+  /* ---------- sala / grade de vídeo ---------- */
+  #sala{flex:1;display:flex;flex-direction:column;min-height:0;position:relative}
+  #grade{flex:1;overflow-y:auto;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;
+    gap:12px;padding:16px;scrollbar-width:thin;scrollbar-color:#1a1b1e transparent}
+  .tile{position:relative;background:var(--tile);border-radius:12px;overflow:hidden;flex:1 1 300px;
+    max-width:560px;aspect-ratio:16/9;display:grid;place-items:center;cursor:pointer;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.04)}
+  .tile.palco{flex:1 1 100%;max-width:100%;height:min(64dvh,720px);aspect-ratio:auto;order:-1}
+  .tile.falando{box-shadow:inset 0 0 0 3px var(--verde)}
+  .tile video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+  .tile.tela video{object-fit:contain} /* tela transmitida nunca corta as bordas */
+  #convite{background:rgba(88,101,242,.16);border:1px solid rgba(88,101,242,.45);color:var(--titulo);
+    border-radius:8px;padding:10px 14px;font-size:14px;text-align:center;margin:0 0 16px;line-height:1.5}
+  #convite b{letter-spacing:.08em}
+  .tile video.espelho{transform:scaleX(-1)}
+  .tile .avatar-grande{width:96px;height:96px;border-radius:50%;display:grid;place-items:center;
+    color:#fff;font-size:38px;font-weight:700}
+  .tile .etiqueta{position:absolute;left:10px;bottom:10px;display:flex;align-items:center;gap:6px;
+    background:rgba(0,0,0,.68);color:#fff;font-size:13px;font-weight:600;border-radius:5px;
+    padding:3px 8px;max-width:calc(100% - 20px)}
+  .tile .etiqueta .nome{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tile .etiqueta svg{width:15px;height:15px}
+  .tile .etiqueta .mudo{color:var(--vermelho)}
+  .tile .etiqueta .transmitindo{color:var(--verde)}
+  .tile .qualidade{position:absolute;right:10px;top:10px;background:rgba(0,0,0,.6);color:#b5bac1;
+    font-size:11.5px;font-weight:600;border-radius:5px;padding:2px 7px}
+  .tile .conectando{position:absolute;right:10px;bottom:10px;color:var(--amarelo);font-size:12px;font-weight:600;
+    background:rgba(0,0,0,.6);border-radius:5px;padding:2px 7px}
+  #sozinho{flex:1 1 100%;text-align:center;color:var(--mutado);padding:8px 16px 0;font-size:14px}
+  #sozinho b{color:var(--texto);letter-spacing:.08em}
+
+  /* barra de controles da call */
+  #barraControles{flex:none;display:flex;justify-content:center;padding:6px 12px 14px}
+  #pilula{display:flex;align-items:flex-end;gap:6px;background:#232428;border-radius:16px;
+    padding:10px 14px;box-shadow:var(--sombra);max-width:100%;overflow-x:auto;scrollbar-width:none}
+  #pilula::-webkit-scrollbar{display:none}
+  .controle{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11.5px;
+    font-weight:600;color:var(--mutado);padding:0 2px;flex:none}
+  .controle .bola{width:52px;height:52px;border-radius:50%;background:var(--hover);color:#fff;
+    display:grid;place-items:center;transition:background .15s,transform .1s}
+  .controle:hover .bola{background:var(--ativo)}
+  .controle:active .bola{transform:scale(.94)}
+  .controle.desligado{color:#f8b4b6}
+  .controle.desligado .bola{background:var(--vermelho)}
+  .controle.ativo{color:#a6e8c0}
+  .controle.ativo .bola{background:var(--verde)}
+  .controle.sair{color:#f8b4b6}
+  .controle.sair .bola{width:68px;border-radius:26px;background:var(--vermelho)}
+  .controle.sair:hover .bola{filter:brightness(1.12)}
+  .controle .bola svg{width:24px;height:24px}
+
+  #banner{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:5;
+    display:flex;align-items:center;gap:10px;background:#111214;color:var(--texto);
+    border:1px solid var(--hover);border-radius:8px;padding:8px 14px;font-size:13.5px;
+    box-shadow:var(--sombra);max-width:calc(100% - 24px);text-align:center}
+  #banner button{background:var(--blurple);color:#fff;border-radius:5px;padding:4px 12px;font-weight:600;flex:none}
+
+  /* ---------- chat ---------- */
+  #painelChat{width:320px;flex:none;background:var(--barra);display:flex;flex-direction:column;min-height:0;
+    border-left:1px solid var(--linha)}
+  #cabecalhoChat{height:48px;flex:none;display:flex;align-items:center;gap:6px;padding:0 12px 0 16px;
+    box-shadow:0 1px 0 var(--linha);font-weight:700;color:var(--titulo)}
+  #cabecalhoChat .hash{color:var(--fraco);width:22px;height:22px}
+  #cabecalhoChat .espaco{flex:1}
+  #mensagens{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:14px;
+    scrollbar-width:thin;scrollbar-color:#1a1b1e transparent}
+  .msg{display:flex;gap:10px}
+  .msg .corpo{min-width:0}
+  .msg .cab{font-size:14px}
+  .msg .cab b{color:var(--titulo);font-weight:600}
+  .msg .cab time{color:var(--fraco);font-size:11.5px;margin-left:6px}
+  .msg .texto{color:var(--texto);font-size:14.5px;overflow-wrap:anywhere;white-space:pre-wrap}
+  .msg.sistema{color:var(--mutado);font-size:13px;justify-content:center;text-align:center}
+  #formChat{flex:none;display:flex;gap:8px;padding:12px}
+  #inputChat{flex:1;background:var(--hover);border:0;border-radius:8px}
+  #btnEnviar{flex:none;width:44px;border-radius:8px;background:var(--blurple);color:#fff;display:grid;place-items:center}
+  #btnEnviar:hover{background:var(--blurple-hover)}
+  #btnEnviar svg{width:20px;height:20px}
+
+  /* ---------- configurações ---------- */
+  #modalConfig{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.7);display:grid;place-items:center;padding:16px}
+  .cartao-config{width:min(520px,100%);max-height:min(88dvh,760px);overflow-y:auto;background:var(--principal);
+    border-radius:12px;box-shadow:var(--sombra);scrollbar-width:thin}
+  .cab-config{position:sticky;top:0;background:var(--principal);display:flex;align-items:center;
+    padding:18px 22px 10px;z-index:1}
+  .cab-config h2{flex:1;margin:0;font-size:20px;color:var(--titulo)}
+  .corpo-config{padding:6px 22px 22px}
+  .corpo-config h3{margin:20px 0 10px;font-size:12px;font-weight:700;letter-spacing:.02em;
+    text-transform:uppercase;color:var(--mutado)}
+  .corpo-config h3:first-child{margin-top:4px}
+  .corpo-config label{display:block;font-size:13.5px;font-weight:600;color:var(--texto);margin:12px 0 6px}
+  .corpo-config .ajuda{font-size:12.5px;color:var(--fraco);margin-top:5px;line-height:1.5}
+  .linha-config{display:flex;gap:8px;align-items:center}
+  .linha-config select{flex:1;min-width:0}
+  .btn-secundario{flex:none;background:var(--hover);color:var(--texto);border-radius:6px;
+    padding:0 14px;font-weight:600;min-height:40px}
+  .btn-secundario:hover{background:var(--ativo);color:#fff}
+  #medidorMic{height:10px;border-radius:5px;background:#1e1f22;overflow:hidden;margin-top:8px}
+  #nivelMic{height:100%;width:0;background:var(--verde);border-radius:5px;transition:width .08s linear}
+  .interruptor{display:flex;align-items:center;gap:12px;padding:10px 0;cursor:pointer}
+  .interruptor .texto{flex:1}
+  .interruptor .texto b{display:block;color:var(--titulo);font-size:14.5px;font-weight:600}
+  .interruptor .texto span{font-size:12.5px;color:var(--mutado)}
+  .interruptor input{position:absolute;opacity:0;width:1px;height:1px}
+  .interruptor .trilho{width:44px;height:24px;flex:none;border-radius:12px;background:#80848e;position:relative;transition:background .15s}
+  .interruptor .trilho::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;
+    border-radius:50%;background:#fff;transition:left .15s}
+  .interruptor input:checked + .trilho{background:var(--verde)}
+  .interruptor input:checked + .trilho::after{left:23px}
+  .interruptor input:focus-visible + .trilho{outline:2px solid var(--blurple);outline-offset:2px}
+  #previewConfig{width:100%;aspect-ratio:16/9;background:#111214;border-radius:8px;object-fit:cover;transform:scaleX(-1)}
+  .nota-config{background:var(--cartao);border-radius:8px;padding:12px 14px;font-size:13px;
+    color:var(--mutado);line-height:1.6;margin-top:18px}
+  .nota-config b{color:var(--texto)}
+
+  /* ---------- avisos ---------- */
+  #toasts{position:fixed;left:50%;bottom:calc(104px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    transform:translateX(-50%);z-index:30;display:flex;flex-direction:column;align-items:center;gap:8px;
+    width:max-content;max-width:calc(100vw - 32px);pointer-events:none}
+  .toast{background:#111214;color:var(--titulo);border:1px solid var(--hover);border-radius:8px;
+    padding:9px 16px;font-size:13.5px;font-weight:500;box-shadow:var(--sombra);text-align:center;
+    animation:sobe .18s ease-out}
+  @keyframes sobe{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion:reduce){.toast{animation:none}.controle .bola{transition:none}}
+
+  /* ---------- celular ---------- */
+  #btnParticipantes{display:none}
+  @media (max-width:900px){ #painelChat{width:280px} }
+  @media (max-width:760px){
+    #rail{display:none}
+    #barraLateral{display:none;position:fixed;inset:0 auto 0 0;z-index:15;box-shadow:var(--sombra)}
+    #barraLateral.aberta{display:flex;animation:entra-gaveta .2s ease-out}
+    @keyframes entra-gaveta{from{transform:translateX(-105%)}to{transform:none}}
+    #btnParticipantes{display:grid}
+    #topo .descricao,#topo .separador{display:none}
+    #codigoTopo .rotulo-codigo{display:none}
+    #btnConfigTopo{display:none} /* configurações já estão na barra da call */
+    #btnCopiarCodigo .txt-copiar{display:none}
+    #painelUsuario{padding-bottom:max(8px,env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
+    #formChat{padding-bottom:max(12px,env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
+    #painelChat{position:fixed;inset:0;z-index:16;width:auto}
+    .tile{flex-basis:calc(50% - 6px);max-width:none}
+    .tile.palco{flex-basis:100%;height:min(52dvh,560px)}
+    #grade{gap:8px;padding:10px}
+    .tile .avatar-grande{width:64px;height:64px;font-size:26px}
+    .controle .bola{width:48px;height:48px}
+    .controle.sair .bola{width:60px}
+    #pilula{gap:2px;padding:8px 10px}
+    .controle{font-size:10.5px}
+  }
+  @media (max-width:420px){
+    .tile{flex-basis:100%}
+    .tile.palco{height:min(46dvh,480px)}
+    #tituloTopo{font-size:14px}
+    /* todos os controles cabem na tela, sem rolar de lado */
+    #pilula{overflow-x:visible;gap:0;padding:8px 6px}
+    .controle{font-size:9.5px;padding:0 1px}
+    .controle .bola{width:44px;height:44px}
+    .controle .bola svg{width:21px;height:21px}
+    .controle.sair .bola{width:54px}
+  }
+</style>
+</head>
+<body>
+
+<!-- ícones (desenhados à mão, sem biblioteca) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-hash" viewBox="0 0 24 24"><path d="M9 3 7 21M17 3l-2 18M4 8h17M3 16h17"/></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9.4 9.4 0 0 1 0 13"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></symbol>
+  <symbol id="i-mic-off" viewBox="0 0 24 24"><path d="M9 5.5V6a3 3 0 0 0 6 0V5M9 11v2.5a3 3 0 0 0 4.6 2.6M5.5 11a6.5 6.5 0 0 0 10.4 5.2M12 17.5V21M8.5 21h7M3.5 3.5l17 17"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24"><rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="m15.5 10.5 6-3.5v10l-6-3.5"/></symbol>
+  <symbol id="i-cam-off" viewBox="0 0 24 24"><path d="M10.5 6H4.5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h11M15.5 10.5l6-3.5v10l-3.2-1.9M3.5 3.5l17 17"/></symbol>
+  <symbol id="i-tela" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M12 13.5v-6M9 10l3-3 3 3M8.5 21h7M12 17v4"/></symbol>
+  <symbol id="i-fone" viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13.5" width="4.5" height="7" rx="2"/><rect x="17" y="13.5" width="4.5" height="7" rx="2"/><path d="M19.5 20.5a3 3 0 0 1-3 1.5H13"/></symbol>
+  <symbol id="i-fone-off" viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 13.7-5.6M20 12v2M3.5 3.5l17 17"/><rect x="2.5" y="13.5" width="4.5" height="7" rx="2"/><rect x="17" y="13.5" width="4.5" height="7" rx="2"/></symbol>
+  <symbol id="i-sair" viewBox="0 0 24 24"><path d="M5 12.5c4.5-3.4 9.5-3.4 14 0l-1.6 3.2a2 2 0 0 1-2.6.9l-2-1.3a12.6 12.6 0 0 0-5.6 0l-2 1.3a2 2 0 0 1-2.6-.9z"/></symbol>
+  <symbol id="i-entrar" viewBox="0 0 24 24"><path d="M5 12.5c4.5-3.4 9.5-3.4 14 0l-1.6 3.2a2 2 0 0 1-2.6.9l-2-1.3a12.6 12.6 0 0 0-5.6 0l-2 1.3a2 2 0 0 1-2.6-.9z" transform="rotate(135 12 12)"/></symbol>
+  <symbol id="i-config" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="12" r="2.2"/><circle cx="17" cy="17" r="2.2"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/></symbol>
+  <symbol id="i-pessoas" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M17.5 14.2A6.5 6.5 0 0 1 21.5 20"/></symbol>
+  <symbol id="i-copiar" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></symbol>
+  <symbol id="i-enviar" viewBox="0 0 24 24"><path d="M21 3 10.5 13.5M21 3l-6.8 18-3.7-7.5L3 9.8z"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-casa" viewBox="0 0 24 24"><path d="m3.5 10.5 8.5-7 8.5 7M5.5 9v11h13V9"/></symbol>
+</defs></svg>
+
+<div id="app">
+  <!-- trilho de servidores -->
+  <nav id="rail" aria-label="Servidores">
+    <button class="servidor" id="btnCasa" title="Início" aria-label="Início"><svg class="ic"><use href="#i-casa"/></svg></button>
+    <div class="divisor-rail"></div>
+    <button class="servidor ativo" id="btnServidor" title="Call dos amigos" aria-label="Call dos amigos">CA</button>
+    <button class="servidor novo" id="btnNovaSalaRail" title="Criar uma sala nova" aria-label="Criar uma sala nova">+</button>
+  </nav>
+
+  <!-- canais + participantes -->
+  <aside id="barraLateral">
+    <div id="cabecalhoServidor" title="Call dos amigos">
+      <span class="nome">Call dos amigos</span>
+      <svg class="ic" style="width:18px;height:18px"><use href="#i-chevron"/></svg>
+    </div>
+    <div id="canais">
+      <div class="categoria">Canais de texto</div>
+      <button class="canal" id="canalTexto"><svg class="ic"><use href="#i-hash"/></svg><span class="rotulo">geral</span></button>
+      <div class="categoria">Canais de voz</div>
+      <button class="canal" id="canalVoz">
+        <svg class="ic"><use href="#i-volume"/></svg>
+        <span class="rotulo" id="nomeCanalVoz">call-geral</span>
+        <span class="contagem" id="contagemVoz" hidden>0</span>
+      </button>
+      <ul id="listaParticipantes"></ul>
+    </div>
+    <div id="painelUsuario">
+      <div class="avatar" id="meuAvatar">?</div>
+      <div class="quem"><b id="meuNomePainel">Você</b><span id="meuStatus">fora da call</span></div>
+      <button class="btn-icone" id="btnMicPainel" title="Microfone" aria-label="Ligar ou desligar o microfone"><svg class="ic"><use href="#i-mic"/></svg></button>
+      <button class="btn-icone" id="btnFonePainel" title="Ensordecer" aria-label="Ensordecer ou desensordecer"><svg class="ic"><use href="#i-fone"/></svg></button>
+      <button class="btn-icone" id="btnConfigPainel" title="Configurações de voz e vídeo" aria-label="Abrir configurações"><svg class="ic"><use href="#i-config"/></svg></button>
+    </div>
+  </aside>
+
+  <!-- principal -->
+  <main id="principal">
+    <header id="topo">
+      <svg class="ic hash"><use href="#i-volume"/></svg>
+      <span id="tituloTopo">call-geral</span>
+      <span class="separador"></span>
+      <span class="descricao" id="descricaoTopo">voz, câmera e tela com som direto entre vocês — um serviço leve só apresenta a sala</span>
+      <span class="espaco"></span>
+      <span id="codigoTopo" hidden><span class="rotulo-codigo">código da sala</span><b id="codigoValor"></b>
+        <button id="btnCopiarCodigo" title="Copiar o código da sala"><svg class="ic"><use href="#i-copiar"/></svg><span class="txt-copiar">Copiar código</span></button></span>
+      <button class="btn-topo" id="btnParticipantes" title="Participantes" aria-label="Ver participantes"><svg class="ic"><use href="#i-pessoas"/></svg></button>
+      <button class="btn-topo" id="btnChatTopo" title="Chat da sala" aria-label="Abrir o chat da sala">
+        <svg class="ic"><use href="#i-chat"/></svg><span class="selo" id="seloChat" hidden>0</span></button>
+      <button class="btn-topo" id="btnConfigTopo" title="Configurações" aria-label="Abrir configurações"><svg class="ic"><use href="#i-config"/></svg></button>
+    </header>
+
+    <!-- lobby -->
+    <section id="lobby">
+      <div class="cartao-lobby">
+        <h1 id="tituloLobby">Entrar na call</h1>
+        <p class="sub">Voz, câmera e transmissão de tela com som, igual Discord — só que leve.</p>
+        <p id="convite" hidden></p>
+        <div id="previewWrap">
+          <div id="previewAvatar">?</div>
+          <video id="previewLobby" autoplay muted playsinline hidden></video>
+          <span id="previewNome">Você</span>
+        </div>
+        <div class="linha-toggles">
+          <button class="toggle" id="btnMicLobby" aria-pressed="true">
+            <span class="bola"><svg class="ic"><use href="#i-mic"/></svg></span><span id="rotuloMicLobby">Microfone ligado</span></button>
+          <button class="toggle desligado" id="btnCamLobby" aria-pressed="false">
+            <span class="bola"><svg class="ic"><use href="#i-cam-off"/></svg></span><span id="rotuloCamLobby">Câmera desligada</span></button>
+          <button class="toggle" id="btnConfigLobby">
+            <span class="bola"><svg class="ic"><use href="#i-config"/></svg></span><span>Dispositivos</span></button>
+        </div>
+        <div class="campo">
+          <label for="inputNome">Seu nome</label>
+          <input id="inputNome" maxlength="24" placeholder="Como os amigos vão te ver" autocomplete="nickname">
+        </div>
+        <div class="campo">
+          <label for="inputSala">Código da sala</label>
+          <div class="linha-sala">
+            <input id="inputSala" maxlength="300" placeholder="ABC12345" autocomplete="off" autocapitalize="characters" spellcheck="false">
+            <button id="btnNovaSala" type="button">Sala nova</button>
+          </div>
+          <p class="ajuda">Quem abrir o link da sala já cai aqui com o código preenchido — só colocar o nome e entrar. Também dá pra colar o link inteiro neste campo, ou digitar o código na mão. O código é a chave da sala: manda só pros amigos.</p>
+        </div>
+        <button id="btnCopiarLinkLobby" type="button"><svg class="ic"><use href="#i-copiar"/></svg>Copiar código da sala</button>
+        <button id="btnEntrar"><svg class="ic cheio"><use href="#i-entrar"/></svg><span>Entrar na call</span></button>
+        <p id="erroLobby" role="alert"></p>
+        <p class="dica-lobby">Funciona melhor com <b>até 6 pessoas</b>. Transmitir a tela com som funciona no <b>PC (Brave/Chrome)</b>; no celular dá pra entrar, falar, ligar a câmera e assistir.</p>
+      </div>
+    </section>
+
+    <!-- sala -->
+    <section id="sala" hidden>
+      <div id="banner" hidden><span id="bannerTexto"></span><button id="btnBanner" hidden>Ativar som</button></div>
+      <div id="grade"></div>
+      <div id="barraControles">
+        <div id="pilula">
+          <button class="controle" id="btnMic" aria-pressed="true"><span class="bola"><svg class="ic"><use href="#i-mic"/></svg></span><span>Microfone</span></button>
+          <button class="controle desligado" id="btnCam" aria-pressed="false"><span class="bola"><svg class="ic"><use href="#i-cam-off"/></svg></span><span>Câmera</span></button>
+          <button class="controle" id="btnTela" aria-pressed="false"><span class="bola"><svg class="ic"><use href="#i-tela"/></svg></span><span>Transmitir tela</span></button>
+          <button class="controle" id="btnFone" aria-pressed="false"><span class="bola"><svg class="ic"><use href="#i-fone"/></svg></span><span>Ensordecer</span></button>
+          <button class="controle" id="btnChat" aria-pressed="false"><span class="bola"><svg class="ic"><use href="#i-chat"/></svg></span><span>Chat</span></button>
+          <button class="controle" id="btnConfig"><span class="bola"><svg class="ic"><use href="#i-config"/></svg></span><span>Configurações</span></button>
+          <button class="controle sair" id="btnSair"><span class="bola"><svg class="ic cheio"><use href="#i-sair"/></svg></span><span>Sair da call</span></button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- chat -->
+  <aside id="painelChat" hidden>
+    <div id="cabecalhoChat">
+      <svg class="ic hash"><use href="#i-hash"/></svg><span>geral</span><span class="espaco"></span>
+      <button class="btn-topo" id="btnFecharChat" title="Fechar chat" aria-label="Fechar o chat"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div id="mensagens"></div>
+    <form id="formChat">
+      <input id="inputChat" maxlength="500" placeholder="Conversar em #geral" autocomplete="off">
+      <button id="btnEnviar" type="submit" title="Enviar" aria-label="Enviar mensagem"><svg class="ic"><use href="#i-enviar"/></svg></button>
+    </form>
+  </aside>
+</div>
+
+<!-- configurações -->
+<div id="modalConfig" hidden role="dialog" aria-modal="true" aria-labelledby="tituloConfig">
+  <div class="cartao-config">
+    <div class="cab-config">
+      <h2 id="tituloConfig">Configurações de voz e vídeo</h2>
+      <button class="btn-topo" id="btnFecharConfig" title="Fechar" aria-label="Fechar configurações"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="corpo-config">
+      <h3>Microfone</h3>
+      <label for="selMic">Dispositivo de entrada</label>
+      <div class="linha-config">
+        <select id="selMic"><option value="">Padrão do sistema</option></select>
+        <button class="btn-secundario" id="btnTestarMic" type="button">Testar</button>
+      </div>
+      <div id="medidorMic" aria-hidden="true"><div id="nivelMic"></div></div>
+      <p class="ajuda" id="ajudaMic">Aperta em Testar e fala alguma coisa: a barrinha tem que se mexer.</p>
+
+      <h3>Saída de som</h3>
+      <label for="selSaida">Dispositivo de saída</label>
+      <div class="linha-config">
+        <select id="selSaida"><option value="">Padrão do sistema</option></select>
+        <button class="btn-secundario" id="btnTestarSom" type="button">Testar som</button>
+      </div>
+      <p class="ajuda" id="ajudaSaida">É por onde você ouve os amigos e o som das transmissões.</p>
+
+      <h3>Câmera</h3>
+      <label for="selCam">Dispositivo de câmera</label>
+      <select id="selCam"><option value="">Padrão do sistema</option></select>
+      <video id="previewConfig" autoplay muted playsinline hidden></video>
+
+      <h3>Qualidade e economia</h3>
+      <label for="selQualidade">Qualidade da câmera e da transmissão</label>
+      <select id="selQualidade">
+        <option value="economica">Econômica — câmera 360p, tela 720p (menos internet)</option>
+        <option value="normal" selected>Normal — câmera 720p, tela 1080p 30fps (recomendado)</option>
+        <option value="alta">Alta — câmera 720p caprichada, tela 1080p 60fps (mais internet)</option>
+      </select>
+      <p class="ajuda">A qualidade se ajusta sozinha se a internet apertar, pra call não cair. Voz sempre leve, com cancelamento de eco.</p>
+
+      <label class="interruptor">
+        <span class="texto"><b>Cancelamento de eco e ruído</b><span>Tira o eco da caixa de som e o barulho do ventilador/teclado.</span></span>
+        <input type="checkbox" id="chkEco" checked><span class="trilho"></span>
+      </label>
+      <label class="interruptor">
+        <span class="texto"><b>Mostrar uso de internet nos vídeos</b><span>Um numerozinho no canto de cada vídeo com quanto está baixando.</span></span>
+        <input type="checkbox" id="chkStats"><span class="trilho"></span>
+      </label>
+
+      <div class="nota-config">
+        <b>Como funciona:</b> a ligação é direta entre os computadores de vocês (WebRTC), sem servidor de vídeo no meio — por isso é leve e não tem trava de região. Um servicinho público só apresenta vocês uns aos outros no começo. Grupo ideal: <b>até 6 pessoas</b>; cada pessoa a mais pesa um pouco na internet de todo mundo.
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toasts" aria-live="polite"></div>
+
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+"use strict";
+/* =====================================================================
+   Call dos amigos — WebRTC em malha (cada um conecta direto com cada um)
+   Sinalização (só a "apresentação" inicial) por MQTT público via WSS.
+   Sem framework: memória e internet no mínimo.
+   ===================================================================== */
+const $ = (id) => document.getElementById(id);
+const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+
+/* ---------- estado ---------- */
+const eu = {
+  id: Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4),
+  nome: "", sala: "", naCall: false,
+  micOn: true, camOn: false, telaOn: false, surdo: false,
+};
+const prefs = { micId:"", camId:"", saidaId:"", qualidade:"normal", eco:true, stats:false };
+const QUALIDADES = {
+  economica:{ cam:{w:640,h:360,fps:24,bps:450000},  tela:{w:1280,h:720,fps:30,bps:1400000} },
+  normal:   { cam:{w:1280,h:720,fps:30,bps:1100000}, tela:{w:1920,h:1080,fps:30,bps:2600000} },
+  alta:     { cam:{w:1280,h:720,fps:30,bps:1800000}, tela:{w:1920,h:1080,fps:60,bps:4500000} },
+};
+const MAX_PESSOAS = 8;
+
+/* mídia local */
+let streamLocal = new MediaStream();   // mic + câmera (mesmo stream pros pares)
+let trackMic = null, trackCam = null;
+let streamTela = null;                  // transmissão de tela
+let ultimoIdTela = null;                // id do stream de tela (classifica nos pares)
+let ctxAudio = null;                    // p/ detectar quem está falando + teste de som
+
+/* rede */
+let cliente = null, topico = "", brokerAtual = -1, reconectando = false;
+const pares = new Map();                // id -> par
+let timerPing = null, timerLimpeza = null, timerFala = null, timerStats = null;
+let naoLidas = 0, chatAberto = false;
+
+const CORES = ["#5865f2","#eb459e","#57f287","#fee75c","#ed4245","#9b59b6","#e67e22","#1abc9c","#3498db","#e91e63"];
+function corDe(texto){ let h=0; for(const c of String(texto)) h=(h*31+c.charCodeAt(0))>>>0; return CORES[h%CORES.length]; }
+function iniciais(nome){ const p=String(nome||"?").trim().split(/\s+/); return ((p[0]||"?")[0]+(p[1]?p[1][0]:"")).toUpperCase(); }
+function escapar(s){ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+function toast(texto, ms){
+  const el=document.createElement("div"); el.className="toast"; el.textContent=texto;
+  $("toasts").appendChild(el);
+  setTimeout(()=>{ el.style.opacity="0"; setTimeout(()=>el.remove(),200); }, ms||3200);
+}
+function banner(texto, comBotao){
+  const b=$("banner");
+  if(!texto){ b.hidden=true; return; }
+  $("bannerTexto").textContent=texto; $("btnBanner").hidden=!comBotao; b.hidden=false;
+}
+
+/* ---------- código de sala ---------- */
+function gerarCodigo(){
+  const letras="ABCDEFGHJKMNPQRSTUVWXYZ23456789"; let c="";
+  const buf=new Uint8Array(8); crypto.getRandomValues(buf);
+  for(const n of buf) c+=letras[n%letras.length];
+  return c;
+}
+function limparCodigo(v){ return String(v||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,10); }
+/* entrar pelo link: o código pode vir em ?sala=XXXX, #sala=XXXX, #/sala/XXXX ou #XXXX */
+function codigoDaUrl(){
+  try{
+    const q=new URLSearchParams(location.search);
+    const daQuery=limparCodigo(q.get("sala")||q.get("room")||"");
+    if(daQuery.length>=4) return daQuery;
+    const h=location.hash||"";
+    const m=h.match(/sala=([A-Za-z0-9]+)/i)||h.match(/sala\/([A-Za-z0-9]+)/i)
+      ||h.match(/^#\/?([A-Za-z0-9]{6,10})$/); /* código solto no link: 6+ pra não confundir com âncora */
+    if(m) return limparCodigo(m[1]);
+  }catch(e){}
+  return "";
+}
+/* aceita colar o link inteiro no campo do código, não só o código */
+function extrairCodigo(texto){
+  const t=String(texto||"");
+  const m=t.match(/[?&#]sala=([A-Za-z0-9]+)/i)||t.match(/sala\/([A-Za-z0-9]+)/i);
+  return m?limparCodigo(m[1]):limparCodigo(t);
+}
+function mostrarConvite(codigo){
+  const el=$("convite");
+  if(!codigo){ el.hidden=true; $("tituloLobby").textContent="Entrar na call"; return; }
+  el.innerHTML="Você chegou pelo link de convite da sala <b>"+escapar(codigo)
+    +"</b>. Só coloca teu nome aqui embaixo e aperta em Entrar.";
+  el.hidden=false;
+  $("tituloLobby").textContent="Convite pra call";
+}
+
+/* ---------- captura de mídia ---------- */
+function restricoesMic(){
+  const a={ echoCancellation:prefs.eco, noiseSuppression:prefs.eco, autoGainControl:true, channelCount:1 };
+  if(prefs.micId) a.deviceId={exact:prefs.micId};
+  return a;
+}
+function restricoesCam(){
+  const q=QUALIDADES[prefs.qualidade].cam;
+  const v={ width:{ideal:q.w}, height:{ideal:q.h}, frameRate:{ideal:q.fps,max:q.fps} };
+  if(prefs.camId) v.deviceId={exact:prefs.camId};
+  return v;
+}
+async function pegarMic(){
+  const s=await navigator.mediaDevices.getUserMedia({audio:restricoesMic(),video:false});
+  return s.getAudioTracks()[0];
+}
+async function pegarCam(){
+  const s=await navigator.mediaDevices.getUserMedia({audio:false,video:restricoesCam()});
+  const t=s.getVideoTracks()[0]; t.contentHint="motion"; return t;
+}
+function erroMidia(e, oque){
+  if(e && (e.name==="NotAllowedError"||e.name==="SecurityError"))
+    return "Permissão negada pro "+oque+". Libera no cadeado da barra de endereço e tenta de novo.";
+  if(e && (e.name==="NotFoundError"||e.name==="OverconstrainedError"))
+    return "Não achei "+oque+" neste aparelho. Confere em Dispositivos.";
+  if(e && e.name==="NotReadableError")
+    return oque+" está sendo usado por outro programa. Fecha ele e tenta de novo.";
+  return "Não consegui acessar "+oque+".";
+}
+
+/* troca a track local e em todos os pares, sem renegociar */
+async function definirMic(track){
+  if(trackMic && trackMic!==track){ streamLocal.removeTrack(trackMic); trackMic.stop(); }
+  trackMic=track;
+  if(track){ track.enabled=eu.micOn; if(!streamLocal.getTracks().includes(track)) streamLocal.addTrack(track); }
+  for(const par of pares.values())
+    if(par.senderMic) { try{ await par.senderMic.replaceTrack(track); }catch(e){} }
+  atualizarPrevia(); sincronizarUI();
+}
+async function definirCam(track){
+  if(trackCam && trackCam!==track){ streamLocal.removeTrack(trackCam); trackCam.stop(); }
+  trackCam=track;
+  if(track){ if(!streamLocal.getTracks().includes(track)) streamLocal.addTrack(track); }
+  for(const par of pares.values())
+    if(par.senderCam) { try{ await par.senderCam.replaceTrack(track); }catch(e){} }
+  atualizarPrevia(); sincronizarUI();
+}
+
+async function ligarMic(){
+  if(trackMic){ trackMic.enabled=true; eu.micOn=true; sincronizarUI(); anunciarEstado(); return true; }
+  try{ const t=await pegarMic(); eu.micOn=true; await definirMic(t); anunciarEstado(); listarDispositivos(); return true; }
+  catch(e){ toast(erroMidia(e,"microfone")); eu.micOn=false; sincronizarUI(); return false; }
+}
+function desligarMic(){
+  eu.micOn=false; if(trackMic) trackMic.enabled=false;
+  sincronizarUI(); anunciarEstado();
+}
+async function ligarCam(){
+  if(trackCam){ eu.camOn=true; sincronizarUI(); anunciarEstado(); return true; }
+  try{ const t=await pegarCam(); eu.camOn=true; await definirCam(t); anunciarEstado(); listarDispositivos(); return true; }
+  catch(e){ toast(erroMidia(e,"câmera")); eu.camOn=false; sincronizarUI(); return false; }
+}
+async function desligarCam(){
+  eu.camOn=false; await definirCam(null);   // para a câmera de verdade (apaga a luzinha)
+  sincronizarUI(); anunciarEstado();
+}
+
+/* prévia no lobby e no tile local */
+function atualizarPrevia(){
+  const nome=eu.nome||$("inputNome").value.trim()||"Você";
+  $("previewNome").textContent=nome;
+  const av=$("previewAvatar"); av.textContent=iniciais(nome); av.style.background=corDe(nome+eu.id);
+  const v=$("previewLobby");
+  if(trackCam && eu.camOn){ v.srcObject=new MediaStream([trackCam]); v.hidden=false; av.hidden=true; }
+  else { v.srcObject=null; v.hidden=true; av.hidden=false; }
+  const vc=$("previewConfig");
+  if(!$("modalConfig").hidden && trackCam && eu.camOn){ vc.srcObject=new MediaStream([trackCam]); vc.hidden=false; }
+  else { vc.srcObject=null; vc.hidden=true; }
+  atualizarTileLocal();
+}
+
+/* ---------- dispositivos (configurações) ---------- */
+const suportaSaida = typeof HTMLMediaElement!=="undefined" && "setSinkId" in HTMLMediaElement.prototype;
+async function listarDispositivos(){
+  if(!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+  let lista=[]; try{ lista=await navigator.mediaDevices.enumerateDevices(); }catch(e){ return; }
+  const encher=(selId,tipo,atual,rotulo)=>{
+    const sel=$(selId); const valor=sel.value||atual;
+    sel.innerHTML='<option value="">Padrão do sistema</option>';
+    let n=0;
+    for(const d of lista){
+      if(d.kind!==tipo || !d.deviceId || d.deviceId==="default") continue;
+      n++; const op=document.createElement("option");
+      op.value=d.deviceId; op.textContent=d.label||(rotulo+" "+n);
+      sel.appendChild(op);
+    }
+    sel.value=[...sel.options].some(o=>o.value===valor)?valor:"";
+  };
+  encher("selMic","audioinput",prefs.micId,"Microfone");
+  encher("selCam","videoinput",prefs.camId,"Câmera");
+  encher("selSaida","audiooutput",prefs.saidaId,"Saída");
+  if(!suportaSaida){
+    $("selSaida").disabled=true;
+    $("ajudaSaida").textContent="Este navegador não deixa trocar a saída de som por aqui — usa a saída padrão do sistema. No Brave/Chrome do PC dá pra trocar.";
+  }
+  const semRotulo=lista.some(d=>d.deviceId && !d.label);
+  if(semRotulo) $("ajudaMic").textContent="Os nomes dos dispositivos aparecem depois que você libera o microfone/câmera uma vez (botão Testar).";
+}
+async function aplicarSaida(el){
+  if(suportaSaida && prefs.saidaId && el.setSinkId){
+    try{ await el.setSinkId(prefs.saidaId); }catch(e){}
+  }
+}
+function aplicarSaidaEmTodos(){
+  document.querySelectorAll("audio[data-remoto]").forEach(aplicarSaida);
+}
+
+/* medidor do microfone nas configurações */
+let timerMedidor=null, analisadorTeste=null;
+async function testarMic(){
+  if(!trackMic){ const ok=await ligarMic(); if(!ok) return; }
+  if(!eu.micOn){
+    $("ajudaMic").textContent="Teu microfone está desligado agora, então a barrinha fica parada. Liga o microfone e aperta em Testar de novo.";
+    return;
+  }
+  garantirCtxAudio();
+  pararMedidor();
+  try{
+    const fonte=ctxAudio.createMediaStreamSource(new MediaStream([trackMic]));
+    analisadorTeste=ctxAudio.createAnalyser(); analisadorTeste.fftSize=512;
+    fonte.connect(analisadorTeste);
+    const dados=new Uint8Array(analisadorTeste.fftSize);
+    timerMedidor=setInterval(()=>{
+      analisadorTeste.getByteTimeDomainData(dados);
+      let soma=0; for(const v of dados){ const d=(v-128)/128; soma+=d*d; }
+      const rms=Math.sqrt(soma/dados.length);
+      $("nivelMic").style.width=clamp(rms*320,0,100)+"%";
+    },70);
+    $("ajudaMic").textContent="Falando… a barrinha verde tem que se mexer. Se não mexer, troca o microfone acima.";
+  }catch(e){ toast("Não consegui testar o microfone."); }
+}
+function pararMedidor(){
+  if(timerMedidor) clearInterval(timerMedidor);
+  timerMedidor=null; analisadorTeste=null; $("nivelMic").style.width="0";
+}
+async function testarSom(){
+  garantirCtxAudio();
+  try{
+    if(ctxAudio.setSinkId && prefs.saidaId) await ctxAudio.setSinkId(prefs.saidaId);
+    else if(ctxAudio.setSinkId) await ctxAudio.setSinkId("");
+  }catch(e){}
+  const t=ctxAudio.currentTime;
+  [523.25,659.25,783.99].forEach((f,i)=>{
+    const o=ctxAudio.createOscillator(), g=ctxAudio.createGain();
+    o.type="sine"; o.frequency.value=f;
+    g.gain.setValueAtTime(0,t+i*0.16); g.gain.linearRampToValueAtTime(0.14,t+i*0.16+0.02);
+    g.gain.exponentialRampToValueAtTime(0.001,t+i*0.16+0.34);
+    o.connect(g).connect(ctxAudio.destination); o.start(t+i*0.16); o.stop(t+i*0.16+0.36);
+  });
+}
+function garantirCtxAudio(){
+  if(!ctxAudio){ const AC=window.AudioContext||window.webkitAudioContext; if(AC) ctxAudio=new AC(); }
+  if(ctxAudio && ctxAudio.state==="suspended") ctxAudio.resume().catch(()=>{});
+  return ctxAudio;
+}
+
+/* abrir/fechar configurações */
+function abrirConfig(){
+  $("modalConfig").hidden=false;
+  listarDispositivos(); atualizarPrevia();
+}
+function fecharConfig(){
+  $("modalConfig").hidden=true; pararMedidor(); atualizarPrevia();
+}
+
+/* ---------- sincronização visual dos botões ---------- */
+function pintarBotao(btn, icone, desligado, ativo, rotulo, pressionado){
+  btn.classList.toggle("desligado",!!desligado);
+  btn.classList.toggle("ativo",!!ativo);
+  btn.querySelector("use").setAttribute("href","#"+icone);
+  btn.setAttribute("aria-pressed", pressionado?"true":"false");
+  if(rotulo) btn.lastElementChild.textContent=rotulo;
+}
+function sincronizarUI(){
+  const mic=eu.micOn, cam=eu.camOn, tela=eu.telaOn, surdo=eu.surdo;
+  pintarBotao($("btnMic"), mic?"i-mic":"i-mic-off", !mic, false, null, mic);
+  pintarBotao($("btnCam"), cam?"i-cam":"i-cam-off", !cam, cam, null, cam);
+  pintarBotao($("btnTela"), "i-tela", false, tela, tela?"Parar transmissão":"Transmitir tela", tela);
+  pintarBotao($("btnFone"), surdo?"i-fone-off":"i-fone", surdo, false, surdo?"Desensordecer":"Ensordecer", surdo);
+  pintarBotao($("btnMicLobby"), mic?"i-mic":"i-mic-off", !mic, false, null, mic);
+  $("rotuloMicLobby").textContent=mic?"Microfone ligado":"Microfone desligado";
+  pintarBotao($("btnCamLobby"), cam?"i-cam":"i-cam-off", !cam, cam, null, cam);
+  $("rotuloCamLobby").textContent=cam?"Câmera ligada":"Câmera desligada";
+  const mp=$("btnMicPainel"); mp.classList.toggle("desligado",!mic);
+  mp.querySelector("use").setAttribute("href","#"+(mic?"i-mic":"i-mic-off"));
+  const fp=$("btnFonePainel"); fp.classList.toggle("desligado",surdo);
+  fp.querySelector("use").setAttribute("href","#"+(surdo?"i-fone-off":"i-fone"));
+  $("canalVoz").classList.toggle("ativo",eu.naCall);
+  $("meuStatus").textContent=eu.naCall?(tela?"transmitindo a tela":"na call"):"fora da call";
+  atualizarLista();
+  atualizarTileLocal();
+}
+
+/* ---------- tiles (quadradinhos de vídeo) ---------- */
+let tileLocal=null, tileTelaLocal=null;
+function criarTile(nome, idDono){
+  const tile=document.createElement("div"); tile.className="tile"; tile.dataset.dono=idDono;
+  tile.title="Clique pra destacar";
+  const av=document.createElement("div"); av.className="avatar-grande";
+  av.textContent=iniciais(nome); av.style.background=corDe(nome+idDono);
+  const video=document.createElement("video"); video.autoplay=true; video.muted=true; video.playsInline=true; video.hidden=true;
+  const etiqueta=document.createElement("div"); etiqueta.className="etiqueta";
+  const qualidade=document.createElement("span"); qualidade.className="qualidade"; qualidade.hidden=true;
+  tile.append(av,video,etiqueta,qualidade);
+  return {tile,av,video,etiqueta,qualidade};
+}
+function etiquetaHTML(nome, estado, sufixo){
+  let h='<span class="nome">'+escapar(nome)+(sufixo?" "+escapar(sufixo):"")+"</span>";
+  if(estado && !estado.mic) h+='<svg class="ic mudo"><use href="#i-mic-off"/></svg>';
+  if(estado && estado.tela) h+='<svg class="ic transmitindo"><use href="#i-tela"/></svg>';
+  return h;
+}
+function atualizarTileLocal(){
+  if(!tileLocal) return;
+  const mostrarCam=!!(trackCam&&eu.camOn);
+  tileLocal.video.hidden=!mostrarCam; tileLocal.av.hidden=mostrarCam;
+  if(mostrarCam && tileLocal.video.srcObject?.getVideoTracks()[0]!==trackCam)
+    tileLocal.video.srcObject=new MediaStream([trackCam]);
+  if(!mostrarCam) tileLocal.video.srcObject=null;
+  tileLocal.etiqueta.innerHTML=etiquetaHTML(eu.nome,{mic:eu.micOn,tela:eu.telaOn},"(você)");
+}
+function mostrarTileTelaLocal(){
+  esconderTileTelaLocal();
+  if(!streamTela) return;
+  tileTelaLocal=criarTile(eu.nome,eu.id+"-tela");
+  tileTelaLocal.tile.classList.add("palco","tela");
+  tileTelaLocal.av.hidden=true; tileTelaLocal.video.hidden=false;
+  tileTelaLocal.video.srcObject=streamTela;
+  tileTelaLocal.etiqueta.innerHTML=etiquetaHTML("Sua tela",{mic:true,tela:true},"");
+  $("grade").prepend(tileTelaLocal.tile);
+}
+function esconderTileTelaLocal(){
+  if(tileTelaLocal){ tileTelaLocal.tile.remove(); tileTelaLocal=null; }
+}
+
+/* ---------- lista de participantes (barra lateral) ---------- */
+function atualizarLista(){
+  const nomePainel=eu.nome||$("inputNome").value.trim()||"Você";
+  $("meuNomePainel").textContent=nomePainel;
+  const av=$("meuAvatar"); av.textContent=iniciais(nomePainel); av.style.background=corDe(nomePainel+eu.id);
+  av.innerHTML=escapar(iniciais(nomePainel))+(eu.naCall?'<span class="ponto"></span>':"");
+  const ul=$("listaParticipantes"); ul.innerHTML="";
+  const total=eu.naCall?1+pares.size:0;
+  $("contagemVoz").hidden=!eu.naCall; $("contagemVoz").textContent=total;
+  if(!eu.naCall) return;
+  const linha=(id,nome,estado)=>{
+    const li=document.createElement("li"); li.dataset.id=id;
+    let h='<span class="avatar pequeno" style="background:'+corDe(nome+id)+'">'+escapar(iniciais(nome))+"</span>"
+      +'<span class="nome">'+escapar(nome)+"</span>";
+    if(estado && !estado.mic) h+='<svg class="ic mini mudo"><use href="#i-mic-off"/></svg>';
+    if(estado && estado.tela) h+='<svg class="ic mini tela"><use href="#i-tela"/></svg>';
+    li.innerHTML=h; ul.appendChild(li);
+  };
+  linha(eu.id,eu.nome+" (você)",{mic:eu.micOn,tela:eu.telaOn});
+  [...pares.values()].sort((a,b)=>a.nome.localeCompare(b.nome))
+    .forEach(p=>linha(p.id,p.nome,p.estado));
+  atualizarSozinho();
+}
+function atualizarSozinho(){
+  let el=$("sozinho");
+  if(eu.naCall && pares.size===0){
+    if(!el){ el=document.createElement("p"); el.id="sozinho"; $("grade").appendChild(el); }
+    el.innerHTML='Você está sozinho por enquanto. Manda pros amigos o link da sala, terminando em <b>#sala='
+      +escapar(eu.sala)+'</b>, ou o código <b>'+escapar(eu.sala)
+      +'</b> junto com o link desta página — o botão de copiar ali em cima copia o código.';
+    el.hidden=false;
+  } else if(el) el.hidden=true;
+}
+
+/* ---------- sinalização (MQTT público, só apresenta vocês) ---------- */
+const BROKERS=[
+  "wss://broker.emqx.io:8084/mqtt",
+  "wss://mqtt.eclipseprojects.io:443/mqtt",
+  "wss://broker.hivemq.com:8884/mqtt",
+  "wss://test.mosquitto.org:8081/mqtt",
+];
+function estadoAtual(){
+  return {mic:eu.micOn,cam:eu.camOn,tela:eu.telaOn,telaStreamId:ultimoIdTela,surdo:eu.surdo};
+}
+function enviar(obj){
+  if(cliente && cliente.connected)
+    cliente.publish(topico,JSON.stringify(Object.assign({de:eu.id,nome:eu.nome},obj)),{qos:0,retain:false});
+}
+function anunciarEstado(){ if(eu.naCall) enviar({tipo:"estado",dados:estadoAtual()}); }
+
+function carregarScript(src){
+  return new Promise((resolve,reject)=>{
+    const s=document.createElement("script");
+    s.src=src; s.onload=resolve; s.onerror=reject;
+    document.head.appendChild(s);
+  });
+}
+async function conectarSinalizacao(){
+  if(typeof mqtt==="undefined"){
+    /* CDN principal caiu/bloqueado: tenta o reserva antes de desistir */
+    try{ await carregarScript("https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"); }catch(e){}
+  }
+  return conectarSinalizacaoInner();
+}
+function conectarSinalizacaoInner(){
+  return new Promise((resolve,reject)=>{
+    if(typeof mqtt==="undefined"){ reject(new Error("sem-mqtt")); return; }
+    let tentativa=0;
+    const tentar=()=>{
+      if(tentativa>=BROKERS.length){ reject(new Error("sem-broker")); return; }
+      const url=BROKERS[tentativa++];
+      const c=mqtt.connect(url,{
+        clientId:"callamigos-"+eu.id+"-"+Math.random().toString(36).slice(2,8),
+        clean:true, connectTimeout:7000, reconnectPeriod:0, keepalive:30,
+      });
+      let resolvido=false;
+      const falhar=()=>{ if(resolvido) return; try{c.end(true);}catch(e){} tentar(); };
+      const prazo=setTimeout(falhar,8000);
+      c.on("connect",()=>{
+        clearTimeout(prazo);
+        cliente=c; brokerAtual=tentativa-1;
+        c.options.reconnectPeriod=3000;
+        c.subscribe(topico,{qos:0});
+        if(!resolvido){ resolvido=true; resolve(); }
+        else if(eu.naCall){ // reconectou: se reapresenta pra sala
+          reconectando=false; banner(null);
+          enviar({tipo:"ola",dados:estadoAtual()});
+          toast("Reconectado à sala.");
+        }
+      });
+      c.on("message",(t,payload)=>{ try{ receberSinal(JSON.parse(payload.toString())); }catch(e){} });
+      c.on("offline",()=>{ if(resolvido&&eu.naCall){ reconectando=true; banner("Conexão de sinalização caiu — tentando reconectar… A call continua se já estiver ligada."); } });
+      c.on("error",()=>{ if(!resolvido){ clearTimeout(prazo); falhar(); } });
+      c.on("close",()=>{ if(!resolvido){ clearTimeout(prazo); falhar(); } });
+    };
+    tentar();
+  });
+}
+
+function receberSinal(m){
+  if(!m || m.de===eu.id || !eu.naCall) return;
+  if(m.para && m.para!==eu.id) return;
+  const nome=String(m.nome||"Amigo").slice(0,24);
+  switch(m.tipo){
+    case "ola": {
+      if(!pares.has(m.de) && pares.size>=MAX_PESSOAS-1){
+        enviar({tipo:"lotado",para:m.de}); return;
+      }
+      const par=criarPar(m.de,nome);
+      if(m.dados) par.estado=Object.assign(par.estado,m.dados);
+      par.ultimoSinal=Date.now();
+      enviar({tipo:"presente",para:m.de,dados:estadoAtual()});
+      reorganizarTracks(par); atualizarLista();
+      break;
+    }
+    case "presente": case "estado": case "ping": {
+      const novo=!pares.has(m.de);
+      if(novo && pares.size>=MAX_PESSOAS-1) return;
+      const par=criarPar(m.de,nome);
+      if(m.dados) par.estado=Object.assign(par.estado,m.dados);
+      par.ultimoSinal=Date.now();
+      if(novo && m.tipo!=="presente") enviar({tipo:"presente",para:m.de,dados:estadoAtual()});
+      if(novo) toast(nome+" entrou na call.");
+      /* o estado diz qual stream é a tela: reclassifica se ele chegou depois das tracks,
+         e tira o quadradinho da tela quando a transmissão para */
+      reorganizarTracks(par); atualizarLista();
+      break;
+    }
+    case "descricao": {
+      if(!pares.has(m.de) && pares.size>=MAX_PESSOAS-1){ enviar({tipo:"lotado",para:m.de}); return; }
+      const par=pares.get(m.de)||criarPar(m.de,nome);
+      par.ultimoSinal=Date.now();
+      receberDescricao(par,m.descricao);
+      break;
+    }
+    case "candidato": {
+      const par=pares.get(m.de); if(!par) return;
+      par.ultimoSinal=Date.now();
+      if(par.pc.remoteDescription)
+        par.pc.addIceCandidate(m.candidato).catch(()=>{});
+      else
+        par.candidatosPendentes.push(m.candidato); /* chegou antes da descrição: guarda pra depois */
+      break;
+    }
+    case "chat":
+      if(!pares.has(m.de)) return; /* só quem está na call manda no chat */
+      mostrarMensagem(nome,String(m.texto||"").slice(0,500),false);
+      if(!chatAberto){ naoLidas++; atualizarSeloChat(); }
+      break;
+    case "saiu":
+      if(pares.has(m.de)){ toast(pares.get(m.de).nome+" saiu da call."); removerPar(m.de); }
+      break;
+    case "lotado":
+      toast("Essa sala já está cheia (máximo de "+MAX_PESSOAS+" pessoas pra continuar leve).",5000);
+      sairDaCall(false);
+      break;
+  }
+}
+
+/* ---------- pares WebRTC (negociação perfeita) ---------- */
+const ICE={
+  iceServers:[
+    {urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]},
+    {urls:"stun:stun.cloudflare.com:3478"},
+    {urls:["turn:openrelay.metered.ca:80","turn:openrelay.metered.ca:443"],
+     username:"openrelayproject",credential:"openrelayproject"},
+  ],
+  bundlePolicy:"max-bundle", rtcpMuxPolicy:"require",
+};
+function preferirCodec(transceiver){
+  try{
+    const caps=RTCRtpSender.getCapabilities && RTCRtpSender.getCapabilities("video");
+    if(!caps || !transceiver.setCodecPreferences) return;
+    const ordem=["video/H264","video/VP9","video/VP8","video/AV1"];
+    const ordenados=[...caps.codecs].sort((a,b)=>{
+      const ia=ordem.indexOf(a.mimeType), ib=ordem.indexOf(b.mimeType);
+      return (ia<0?99:ia)-(ib<0?99:ib);
+    });
+    transceiver.setCodecPreferences(ordenados);
+  }catch(e){}
+}
+/* voz leve: Opus mono, teto de 48 kb/s e DTX (silêncio quase não gasta internet) */
+function ajustarSdp(descricao){
+  if(!descricao||!descricao.sdp) return descricao;
+  let sdp=descricao.sdp;
+  const m=sdp.match(/a=rtpmap:(\d+) opus\/48000\/2/i);
+  if(m){
+    const pt=m[1];
+    const extras="usedtx=1;maxaveragebitrate=48000;stereo=0;sprop-stereo=0;useinbandfec=1";
+    const linha=new RegExp("^a=fmtp:"+pt+" (.*)$","m");
+    if(linha.test(sdp)){
+      sdp=sdp.replace(linha,(inteira,params)=>{
+        const limpos=params.split(";").map(p=>p.trim())
+          .filter(p=>p&&!/^(usedtx|maxaveragebitrate|stereo|sprop-stereo|useinbandfec)=/.test(p));
+        return "a=fmtp:"+pt+" "+limpos.concat(extras.split(";")).join(";");
+      });
+    } else {
+      sdp=sdp.replace(new RegExp("^(a=rtpmap:"+pt+" opus/48000/2.*)$","mi"),
+        "$1\r\na=fmtp:"+pt+" "+extras);
+    }
+  }
+  return {type:descricao.type,sdp};
+}
+function criarPar(id,nome){
+  const existente=pares.get(id);
+  if(existente){ if(nome) existente.nome=nome; return existente; }
+  const pc=new RTCPeerConnection(ICE);
+  const par={
+    id,nome,pc,polite:eu.id<id,makingOffer:false,ignoreOffer:false,candidatosPendentes:[],
+    estado:{mic:true,cam:false,tela:false,telaStreamId:null},
+    ultimoSinal:Date.now(),ultimoRestart:0,
+    tracks:[],senderMic:null,senderCam:null,senderTelaVideo:null,senderTelaAudio:null,
+    trackMicAtual:null,trackCamAtual:null,trackTelaAtual:null,trackAudioTelaAtual:null,
+    analisador:null,statsAnterior:null,
+    ...criarTile(nome,id), tileTela:null,
+  };
+  par.audioMic=document.createElement("audio");
+  par.audioMic.autoplay=true; par.audioMic.dataset.remoto="1"; par.audioMic.hidden=true;
+  par.audioTela=document.createElement("audio");
+  par.audioTela.autoplay=true; par.audioTela.dataset.remoto="1"; par.audioTela.hidden=true;
+  par.tile.append(par.audioMic,par.audioTela);
+  $("grade").appendChild(par.tile);
+  pares.set(id,par);
+
+  const tAudio=pc.addTransceiver("audio",{direction:"sendrecv",streams:[streamLocal]});
+  const tVideo=pc.addTransceiver("video",{direction:"sendrecv",streams:[streamLocal]});
+  par.senderMic=tAudio.sender; par.senderCam=tVideo.sender;
+  preferirCodec(tVideo);
+  if(trackMic) par.senderMic.replaceTrack(trackMic).catch(()=>{});
+  if(trackCam&&eu.camOn) par.senderCam.replaceTrack(trackCam).catch(()=>{});
+  if(streamTela) adicionarTelaAoPar(par);
+
+  pc.onnegotiationneeded=async()=>{
+    try{
+      par.makingOffer=true;
+      await pc.setLocalDescription();
+      enviar({tipo:"descricao",para:id,descricao:ajustarSdp(pc.localDescription)});
+    }catch(e){} finally{ par.makingOffer=false; }
+  };
+  pc.onicecandidate=(ev)=>{
+    if(ev.candidate) enviar({tipo:"candidato",para:id,candidato:ev.candidate.toJSON()});
+  };
+  pc.ontrack=(ev)=>{
+    const streamId=ev.streams&&ev.streams[0]?ev.streams[0].id:null;
+    if(!par.tracks.some(t=>t.track===ev.track)){
+      par.tracks.push({track:ev.track,streamId});
+      ev.track.addEventListener("ended",()=>{
+        par.tracks=par.tracks.filter(t=>t.track!==ev.track); reorganizarTracks(par);
+      });
+      ev.track.addEventListener("mute",()=>atualizarPar(par));
+      ev.track.addEventListener("unmute",()=>atualizarPar(par));
+    }
+    reorganizarTracks(par);
+  };
+  pc.oniceconnectionstatechange=()=>{
+    const st=pc.iceConnectionState;
+    if(st==="disconnected"){
+      setTimeout(()=>{ if(pares.get(id)===par && pc.iceConnectionState==="disconnected") reiniciarIce(par); },4000);
+    } else if(st==="failed") reiniciarIce(par);
+    atualizarPar(par);
+  };
+  pc.onconnectionstatechange=()=>{
+    if(pc.connectionState==="failed") reiniciarIce(par);
+    if(pc.connectionState==="connected") aplicarLimitesPar(par); /* agora os limites pegam de verdade */
+    atualizarPar(par);
+  };
+  aplicarLimitesPar(par);
+  atualizarPar(par);
+  return par;
+}
+async function receberDescricao(par,descricao){
+  if(!descricao) return;
+  const pc=par.pc;
+  try{
+    const colisao=descricao.type==="offer"&&(par.makingOffer||pc.signalingState!=="stable");
+    par.ignoreOffer=!par.polite&&colisao;
+    if(par.ignoreOffer) return;
+    await pc.setRemoteDescription(descricao);
+    const pendentes=par.candidatosPendentes.splice(0);
+    for(const c of pendentes) pc.addIceCandidate(c).catch(()=>{});
+    aplicarLimitesPar(par);
+    if(descricao.type==="offer"){
+      await pc.setLocalDescription();
+      enviar({tipo:"descricao",para:par.id,descricao:ajustarSdp(pc.localDescription)});
+    }
+  }catch(e){ /* negociação refeita no próximo ping/restart */ }
+}
+function reiniciarIce(par){
+  const agora=Date.now();
+  if(agora-par.ultimoRestart<10000) return;
+  par.ultimoRestart=agora;
+  try{ par.pc.restartIce(); }catch(e){}
+}
+function removerPar(id){
+  const par=pares.get(id); if(!par) return;
+  pares.delete(id);
+  try{ par.pc.close(); }catch(e){}
+  par.tile.remove();
+  if(par.tileTela) par.tileTela.tile.remove();
+  atualizarLista();
+}
+
+/* classifica as tracks recebidas: câmera × tela, mic × som da tela */
+function reorganizarTracks(par){
+  const idTela=par.estado.telaStreamId;
+  const videos=par.tracks.filter(t=>t.track.kind==="video"&&t.track.readyState==="live");
+  const audios=par.tracks.filter(t=>t.track.kind==="audio"&&t.track.readyState==="live");
+  /* transmissão parada: a track da tela some do palco e nunca vira "câmera" */
+  const vTela=par.estado.tela?videos.find(t=>idTela&&t.streamId===idTela)||null:null;
+  const vCam=videos.find(t=>t!==vTela&&!(idTela&&t.streamId===idTela))||null;
+  const aTela=par.estado.tela?audios.find(t=>idTela&&t.streamId===idTela)||null:null;
+  const aMic=audios.find(t=>t!==aTela&&!(idTela&&t.streamId===idTela))||null;
+
+  if((vCam?vCam.track:null)!==par.trackCamAtual){
+    par.trackCamAtual=vCam?vCam.track:null;
+    par.video.srcObject=par.trackCamAtual?new MediaStream([par.trackCamAtual]):null;
+  }
+  if((aMic?aMic.track:null)!==par.trackMicAtual){
+    par.trackMicAtual=aMic?aMic.track:null; par.analisador=null;
+    par.audioMic.srcObject=par.trackMicAtual?new MediaStream([par.trackMicAtual]):null;
+    tocarAudio(par.audioMic);
+  }
+  if((aTela?aTela.track:null)!==par.trackAudioTelaAtual){
+    par.trackAudioTelaAtual=aTela?aTela.track:null;
+    par.audioTela.srcObject=par.trackAudioTelaAtual?new MediaStream([par.trackAudioTelaAtual]):null;
+    tocarAudio(par.audioTela);
+  }
+  const trackTela=vTela?vTela.track:null;
+  if(trackTela!==par.trackTelaAtual){
+    par.trackTelaAtual=trackTela;
+    if(trackTela){
+      if(!par.tileTela){
+        par.tileTela=criarTile(par.nome,par.id+"-tela");
+        par.tileTela.tile.classList.add("palco","tela");
+        par.tileTela.av.hidden=true; par.tileTela.video.hidden=false;
+        $("grade").prepend(par.tileTela.tile);
+        toast(par.nome+" começou a transmitir a tela.");
+      }
+      par.tileTela.video.srcObject=new MediaStream([trackTela]);
+      par.tileTela.etiqueta.innerHTML=etiquetaHTML("Tela de "+par.nome,{mic:true,tela:true},"");
+    } else if(par.tileTela){
+      par.tileTela.tile.remove(); par.tileTela=null;
+    }
+  }
+  atualizarPar(par);
+}
+function tocarAudio(el){
+  el.muted=eu.surdo;
+  aplicarSaida(el);
+  if(el.srcObject) el.play().catch(()=>{
+    banner("O navegador segurou o som da call.",true);
+  });
+}
+function atualizarPar(par){
+  const mostrandoCam=!!(par.trackCamAtual&&par.estado.cam&&!par.trackCamAtual.muted);
+  par.video.hidden=!mostrandoCam; par.av.hidden=mostrandoCam;
+  par.etiqueta.innerHTML=etiquetaHTML(par.nome,par.estado,"");
+  let aviso=par.tile.querySelector(".conectando");
+  const st=par.pc.connectionState;
+  if(st==="connecting"||st==="new"||st==="disconnected"){
+    if(!aviso){ aviso=document.createElement("span"); aviso.className="conectando"; par.tile.appendChild(aviso); }
+    aviso.textContent=st==="disconnected"?"reconectando…":"conectando…";
+  } else if(aviso) aviso.remove();
+  par.qualidade.hidden=!prefs.stats;
+}
+
+/* limites de bitrate: qualidade boa gastando o mínimo */
+function limitarSender(sender,bps,fps,degradacao){
+  if(!sender||!sender.getParameters) return;
+  try{
+    const p=sender.getParameters();
+    if(!p.encodings||!p.encodings.length) p.encodings=[{}];
+    p.encodings[0].maxBitrate=bps;
+    if(fps) p.encodings[0].maxFramerate=fps;
+    if(degradacao) p.degradationPreference=degradacao;
+    sender.setParameters(p).catch(()=>{});
+  }catch(e){}
+}
+function aplicarLimitesPar(par){
+  const q=QUALIDADES[prefs.qualidade];
+  limitarSender(par.senderMic,48000);
+  limitarSender(par.senderCam,q.cam.bps,q.cam.fps,"maintain-framerate");
+  limitarSender(par.senderTelaVideo,q.tela.bps,q.tela.fps,"balanced");
+  limitarSender(par.senderTelaAudio,128000);
+}
+function aplicarLimitesTodos(){ for(const par of pares.values()) aplicarLimitesPar(par); }
+
+/* ---------- transmitir a tela ---------- */
+function adicionarTelaAoPar(par){
+  if(!streamTela) return;
+  const v=streamTela.getVideoTracks()[0], a=streamTela.getAudioTracks()[0];
+  if(v&&!par.senderTelaVideo){
+    par.senderTelaVideo=par.pc.addTrack(v,streamTela);
+    const tr=par.pc.getTransceivers().find(t=>t.sender===par.senderTelaVideo);
+    if(tr) preferirCodec(tr);
+  }
+  if(a&&!par.senderTelaAudio) par.senderTelaAudio=par.pc.addTrack(a,streamTela);
+  aplicarLimitesPar(par);
+}
+async function iniciarTela(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){
+    toast("Este navegador não deixa transmitir a tela. No PC, usa o Brave ou o Chrome. No celular dá pra assistir e ligar a câmera.",6000);
+    return;
+  }
+  const q=QUALIDADES[prefs.qualidade].tela;
+  let stream;
+  try{
+    stream=await navigator.mediaDevices.getDisplayMedia({
+      video:{width:{max:q.w},height:{max:q.h},frameRate:{max:q.fps}},
+      audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:2},
+      systemAudio:"include", selfBrowserSurface:"exclude",
+      monitorTypeSurfaces:"include", surfaceSwitching:"include",
+    });
+  }catch(e){
+    if(e&&(e.name==="NotAllowedError"||e.name==="AbortError")){ toast("Transmissão cancelada."); return; }
+    try{ stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true}); }
+    catch(e2){ toast("Não consegui capturar a tela neste navegador."); return; }
+  }
+  streamTela=stream; ultimoIdTela=stream.id; eu.telaOn=true;
+  const v=stream.getVideoTracks()[0];
+  if(v){ v.contentHint=q.fps>=60?"motion":"detail"; v.addEventListener("ended",()=>pararTela()); }
+  anunciarEstado();                       // avisa antes: os pares sabem qual stream é a tela
+  for(const par of pares.values()) adicionarTelaAoPar(par);
+  mostrarTileTelaLocal(); sincronizarUI();
+  if(!stream.getAudioTracks().length)
+    toast("Tela transmitindo, mas sem som. Pra ter som: para a transmissão, inicia de novo e marca “Compartilhar áudio” na janelinha (escolhendo a tela inteira ou uma aba).",7000);
+  else toast("Transmitindo sua tela com som.");
+}
+function pararTela(){
+  if(!eu.telaOn&&!streamTela) return;
+  eu.telaOn=false;
+  for(const par of pares.values()){
+    for(const chave of ["senderTelaVideo","senderTelaAudio"]){
+      if(par[chave]){ try{ par.pc.removeTrack(par[chave]); }catch(e){} par[chave]=null; }
+    }
+  }
+  if(streamTela) streamTela.getTracks().forEach(t=>t.stop());
+  streamTela=null;
+  esconderTileTelaLocal(); sincronizarUI(); anunciarEstado();
+}
+
+/* ---------- ensordecer ---------- */
+function alternarSurdo(){
+  eu.surdo=!eu.surdo;
+  if(eu.surdo&&eu.micOn) desligarMic();
+  document.querySelectorAll("audio[data-remoto]").forEach(el=>{ el.muted=eu.surdo; });
+  sincronizarUI(); anunciarEstado();
+  toast(eu.surdo?"Você está ensurdecido: não ouve ninguém e seu microfone desligou.":"Som de volta.");
+}
+
+/* ---------- chat ---------- */
+function mostrarMensagem(nome,texto,minha){
+  const caixa=$("mensagens");
+  while(caixa.children.length>=200) caixa.firstElementChild.remove(); /* call longa não pesa a memória */
+  const div=document.createElement("div"); div.className="msg";
+  const hora=new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+  div.innerHTML='<span class="avatar" style="background:'+corDe(nome+(minha?eu.id:""))+'">'
+    +escapar(iniciais(nome))+'</span><div class="corpo"><div class="cab"><b>'+escapar(nome)
+    +"</b><time>"+hora+'</time></div><div class="texto">'+escapar(texto)+"</div></div>";
+  caixa.appendChild(div); caixa.scrollTop=caixa.scrollHeight;
+}
+function mensagemSistema(texto){
+  const div=document.createElement("div"); div.className="msg sistema"; div.textContent=texto;
+  $("mensagens").appendChild(div); $("mensagens").scrollTop=$("mensagens").scrollHeight;
+}
+function atualizarSeloChat(){
+  const selo=$("seloChat");
+  selo.hidden=naoLidas===0; selo.textContent=naoLidas>9?"9+":naoLidas;
+}
+function definirChat(aberto){
+  chatAberto=aberto;
+  $("painelChat").hidden=!aberto;
+  $("btnChatTopo").classList.toggle("ativo",aberto);
+  $("btnChat").classList.toggle("ativo",aberto);
+  $("btnChat").setAttribute("aria-pressed",aberto?"true":"false");
+  $("canalTexto").classList.toggle("ativo",aberto);
+  if(aberto){ naoLidas=0; atualizarSeloChat(); $("mensagens").scrollTop=$("mensagens").scrollHeight; }
+}
+
+/* ---------- quem está falando + uso de internet ---------- */
+let analisadorLocal=null, trackAnalisada=null;
+function nivelDe(analisador){
+  if(!analisador) return 0;
+  const dados=analisador._dados||(analisador._dados=new Uint8Array(analisador.fftSize));
+  analisador.getByteTimeDomainData(dados);
+  let soma=0; for(const v of dados){ const d=(v-128)/128; soma+=d*d; }
+  return Math.sqrt(soma/dados.length);
+}
+function criarAnalisador(track){
+  if(!ctxAudio||!track) return null;
+  try{
+    const fonte=ctxAudio.createMediaStreamSource(new MediaStream([track]));
+    const an=ctxAudio.createAnalyser(); an.fftSize=512; fonte.connect(an);
+    return an;
+  }catch(e){ return null; }
+}
+function detectarFala(){
+  if(!eu.naCall||!ctxAudio) return;
+  if(trackMic!==trackAnalisada){ trackAnalisada=trackMic; analisadorLocal=criarAnalisador(trackMic); }
+  const euFalando=eu.micOn&&nivelDe(analisadorLocal)>0.045;
+  if(tileLocal) tileLocal.tile.classList.toggle("falando",euFalando);
+  marcarFalandoNaLista(eu.id,euFalando);
+  for(const par of pares.values()){
+    if(par.trackMicAtual&&!par.analisador) par.analisador=criarAnalisador(par.trackMicAtual);
+    const falando=par.estado.mic&&nivelDe(par.analisador)>0.045;
+    par.tile.classList.toggle("falando",!!falando);
+    marcarFalandoNaLista(par.id,!!falando);
+  }
+}
+function marcarFalandoNaLista(id,falando){
+  const li=$("listaParticipantes").querySelector('li[data-id="'+CSS.escape(id)+'"] .avatar');
+  if(li) li.classList.toggle("falando",falando);
+}
+async function atualizarStats(){
+  if(!prefs.stats||!eu.naCall) return;
+  for(const par of pares.values()){
+    try{
+      const rel=await par.pc.getStats();
+      let bytes=0;
+      rel.forEach(r=>{ if(r.type==="inbound-rtp"&&r.kind==="video") bytes+=r.bytesReceived||0; });
+      const agora=performance.now();
+      if(par.statsAnterior){
+        const kbps=Math.max(0,(bytes-par.statsAnterior.bytes)*8/((agora-par.statsAnterior.tempo)/1000)/1000);
+        par.qualidade.textContent="↓ "+(kbps>=1000?(kbps/1000).toFixed(1)+" Mb/s":Math.round(kbps)+" kb/s");
+      }
+      par.statsAnterior={bytes,tempo:agora};
+      par.qualidade.hidden=false;
+    }catch(e){}
+  }
+}
+
+/* ---------- entrar / sair ---------- */
+async function entrar(){
+  const nome=$("inputNome").value.trim();
+  eu.nome=nome||("Convidado "+Math.floor(10+Math.random()*89));
+  let codigo=extrairCodigo($("inputSala").value);
+  if(codigo.length<4){ codigo=gerarCodigo(); $("inputSala").value=codigo; }
+  eu.sala=codigo;
+  const btn=$("btnEntrar"); btn.disabled=true;
+  btn.querySelector("span").textContent="Conectando…";
+  $("erroLobby").textContent="";
+  try{
+    garantirCtxAudio();
+    if(eu.micOn&&!trackMic) await ligarMic();       // se negar, entra mudo
+    if(eu.camOn&&!trackCam) await ligarCam();
+    topico="trixx-call-v1/"+codigo;
+    await conectarSinalizacao();
+  }catch(e){
+    $("erroLobby").textContent="Não consegui conectar no serviço que apresenta vocês (internet ou bloqueio de rede). Confere a conexão e tenta de novo.";
+    btn.disabled=false; btn.querySelector("span").textContent="Entrar na call";
+    return;
+  }
+  eu.naCall=true;
+  $("lobby").hidden=true; $("sala").hidden=false;
+  $("tituloTopo").textContent="call-"+codigo.toLowerCase();
+  $("nomeCanalVoz").textContent="call-"+codigo.toLowerCase();
+  $("codigoValor").textContent=codigo; $("codigoTopo").hidden=false;
+  try{ history.replaceState(null,"","#sala="+codigo); }catch(e){}
+  tileLocal=criarTile(eu.nome,eu.id);
+  tileLocal.video.classList.add("espelho");
+  $("grade").appendChild(tileLocal.tile);
+  mensagemSistema("Você entrou na sala "+codigo+". As mensagens do chat só existem enquanto a call estiver aberta.");
+  enviar({tipo:"ola",dados:estadoAtual()});
+  timerPing=setInterval(()=>enviar({tipo:"ping",dados:estadoAtual()}),8000);
+  timerLimpeza=setInterval(()=>{
+    const agora=Date.now();
+    for(const par of [...pares.values()]){
+      const quebrado=["disconnected","failed","closed"].includes(par.pc.iceConnectionState);
+      if(agora-par.ultimoSinal>35000&&(par.pc.connectionState!=="connected"||quebrado)){
+        toast(par.nome+" caiu da call."); removerPar(par.id);
+      }
+    }
+  },5000);
+  timerFala=setInterval(detectarFala,140);
+  timerStats=setInterval(atualizarStats,4000);
+  btn.disabled=false; btn.querySelector("span").textContent="Entrar na call";
+  sincronizarUI(); atualizarPrevia();
+  toast("Você entrou! Pra chamar os amigos, manda o link da sala — ele termina com #sala="+codigo+" — ou o código "+codigo+" junto com o link desta página.");
+}
+function sairDaCall(avisar){
+  if(avisar!==false) enviar({tipo:"saiu"});
+  eu.naCall=false;
+  pararTela();
+  for(const id of [...pares.keys()]) removerPar(id);
+  if(cliente){ try{ cliente.end(true); }catch(e){} cliente=null; }
+  [timerPing,timerLimpeza,timerFala,timerStats].forEach(t=>t&&clearInterval(t));
+  timerPing=timerLimpeza=timerFala=timerStats=null;
+  if(tileLocal){ tileLocal.tile.remove(); tileLocal=null; }
+  esconderTileTelaLocal();
+  $("grade").innerHTML=""; $("mensagens").innerHTML="";
+  naoLidas=0; atualizarSeloChat(); banner(null);
+  $("sala").hidden=true; $("lobby").hidden=false;
+  $("codigoTopo").hidden=true;
+  $("tituloTopo").textContent="call-geral"; $("nomeCanalVoz").textContent="call-geral";
+  if(eu.camOn) desligarCam();          // apaga a luzinha da câmera ao sair
+  sincronizarUI(); atualizarPrevia();
+  if(avisar!==false) toast("Você saiu da call. O código continua o mesmo pra voltar.");
+}
+
+/* ---------- eventos ---------- */
+function alternarMic(){ eu.micOn?desligarMic():ligarMic(); }
+function alternarCam(){ eu.camOn?desligarCam():ligarCam(); }
+
+$("btnEntrar").addEventListener("click",entrar);
+$("inputNome").addEventListener("keydown",e=>{ if(e.key==="Enter") entrar(); });
+$("inputSala").addEventListener("keydown",e=>{ if(e.key==="Enter") entrar(); });
+$("inputNome").addEventListener("input",()=>{ atualizarPrevia(); atualizarLista(); });
+$("inputSala").addEventListener("input",e=>{
+  const v=e.target.value;
+  const m=v.match(/[?&#]sala=([A-Za-z0-9]+)/i)||v.match(/sala\/([A-Za-z0-9]+)/i);
+  if(m){ /* link inteiro digitado/colado: fica só o código */
+    e.target.value=limparCodigo(m[1]);
+    mostrarConvite("");
+    return;
+  }
+  if(/[^A-Za-z0-9\s-]/.test(v)){ mostrarConvite(""); return; } /* link ainda incompleto: não mexe */
+  const extraido=limparCodigo(v);
+  e.target.value=extraido;
+  mostrarConvite(extraido.length>=4&&extraido===codigoDaUrl()?extraido:"");
+});
+$("inputSala").addEventListener("paste",e=>{
+  const colado=(e.clipboardData||window.clipboardData)?.getData("text")||"";
+  if(!colado) return;
+  e.preventDefault();
+  const codigo=extrairCodigo(colado);
+  $("inputSala").value=codigo;
+  mostrarConvite("");
+  toast(codigo.length>=4
+    ? "Código "+codigo+" reconhecido do que você colou. Agora é só entrar."
+    : "Não achei um código de sala no que você colou.");
+});
+$("btnNovaSala").addEventListener("click",()=>{
+  $("inputSala").value=gerarCodigo(); mostrarConvite("");
+  toast("Sala nova criada. Copia o código e manda pros amigos.");
+});
+$("btnNovaSalaRail").addEventListener("click",()=>{
+  if(eu.naCall){ toast("Sai da call atual pra criar outra sala."); return; }
+  $("inputSala").value=gerarCodigo(); mostrarConvite(""); $("inputNome").focus();
+  toast("Sala nova criada. Copia o código e manda pros amigos.");
+});
+$("btnCasa").addEventListener("click",()=>{
+  if(eu.naCall) toast("Você já está na call. Pra sair, usa o botão vermelho Sair da call.");
+  else $("inputNome").focus();
+});
+$("canalVoz").addEventListener("click",()=>{
+  $("barraLateral").classList.remove("aberta");
+  if(!eu.naCall) entrar();
+});
+$("canalTexto").addEventListener("click",()=>{
+  $("barraLateral").classList.remove("aberta");
+  if(!eu.naCall){ toast("Entra na call primeiro pra usar o chat da sala."); return; }
+  definirChat(!chatAberto);
+});
+$("btnParticipantes").addEventListener("click",()=>{
+  const aberta=$("barraLateral").classList.toggle("aberta");
+  $("btnParticipantes").setAttribute("aria-expanded",aberta?"true":"false");
+});
+
+$("btnMic").addEventListener("click",alternarMic);
+$("btnMicLobby").addEventListener("click",alternarMic);
+$("btnMicPainel").addEventListener("click",alternarMic);
+$("btnCam").addEventListener("click",alternarCam);
+$("btnCamLobby").addEventListener("click",alternarCam);
+$("btnTela").addEventListener("click",()=>eu.telaOn?pararTela():iniciarTela());
+$("btnFone").addEventListener("click",alternarSurdo);
+$("btnFonePainel").addEventListener("click",alternarSurdo);
+$("btnSair").addEventListener("click",()=>sairDaCall(true));
+$("btnChat").addEventListener("click",()=>definirChat(!chatAberto));
+$("btnChatTopo").addEventListener("click",()=>{
+  if(!eu.naCall){ toast("Entra na call primeiro pra usar o chat da sala."); return; }
+  definirChat(!chatAberto);
+});
+$("btnFecharChat").addEventListener("click",()=>definirChat(false));
+$("formChat").addEventListener("submit",e=>{
+  e.preventDefault();
+  const texto=$("inputChat").value.trim(); if(!texto) return;
+  $("inputChat").value="";
+  enviar({tipo:"chat",texto});
+  mostrarMensagem(eu.nome,texto,true);
+});
+async function copiarLinkSala(){
+  let codigo=eu.sala||extrairCodigo($("inputSala").value);
+  if(codigo.length<4){ codigo=gerarCodigo(); $("inputSala").value=codigo; }
+  const link=codigo;
+  try{ await navigator.clipboard.writeText(link); }
+  catch(e){
+    const ta=document.createElement("textarea"); ta.value=link;
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand("copy"); }catch(e2){}
+    ta.remove();
+  }
+  toast("Código "+codigo+" copiado. Manda pros amigos junto com o link desta página — ou o link terminando em #sala="+codigo+", que já abre com a sala preenchida.");
+}
+$("btnCopiarCodigo").addEventListener("click",copiarLinkSala);
+$("btnCopiarLinkLobby").addEventListener("click",copiarLinkSala);
+$("btnBanner").addEventListener("click",()=>{
+  document.querySelectorAll("audio[data-remoto]").forEach(el=>el.play().catch(()=>{}));
+  banner(null);
+});
+
+/* configurações */
+[$("btnConfig"),$("btnConfigTopo"),$("btnConfigPainel"),$("btnConfigLobby")]
+  .forEach(b=>b.addEventListener("click",abrirConfig));
+$("btnFecharConfig").addEventListener("click",fecharConfig);
+$("modalConfig").addEventListener("click",e=>{ if(e.target===$("modalConfig")) fecharConfig(); });
+$("btnTestarMic").addEventListener("click",testarMic);
+$("btnTestarSom").addEventListener("click",testarSom);
+$("selMic").addEventListener("change",async e=>{
+  prefs.micId=e.target.value;
+  if(trackMic||eu.micOn){
+    try{ const t=await pegarMic(); await definirMic(t); toast("Microfone trocado."); }
+    catch(err){ toast(erroMidia(err,"microfone")); }
+  }
+  if(timerMedidor) testarMic();
+});
+$("selCam").addEventListener("change",async e=>{
+  prefs.camId=e.target.value;
+  if(eu.camOn){
+    try{ const t=await pegarCam(); await definirCam(t); toast("Câmera trocada."); }
+    catch(err){ toast(erroMidia(err,"câmera")); }
+  }
+});
+$("selSaida").addEventListener("change",e=>{
+  prefs.saidaId=e.target.value; aplicarSaidaEmTodos();
+  toast("Saída de som trocada. Aperta em Testar som pra confirmar.");
+});
+$("selQualidade").addEventListener("change",async e=>{
+  prefs.qualidade=e.target.value;
+  const q=QUALIDADES[prefs.qualidade];
+  if(trackCam) trackCam.applyConstraints(restricoesCam()).catch(()=>{});
+  if(streamTela){
+    const v=streamTela.getVideoTracks()[0];
+    if(v) v.applyConstraints({width:{max:q.tela.w},height:{max:q.tela.h},frameRate:{max:q.tela.fps}}).catch(()=>{});
+  }
+  aplicarLimitesTodos();
+  toast("Qualidade ajustada pra "+e.target.selectedOptions[0].textContent.split("—")[0].trim()+".");
+});
+$("chkEco").addEventListener("change",async e=>{
+  prefs.eco=e.target.checked;
+  if(trackMic){
+    try{ await trackMic.applyConstraints(restricoesMic()); }
+    catch(err){ try{ await definirMic(await pegarMic()); }catch(e2){} }
+  }
+  toast(prefs.eco?"Cancelamento de eco e ruído ligado.":"Cancelamento de eco e ruído desligado.");
+});
+$("chkStats").addEventListener("change",e=>{
+  prefs.stats=e.target.checked;
+  for(const par of pares.values()){ par.qualidade.hidden=!prefs.stats; par.statsAnterior=null; }
+  if(prefs.stats) atualizarStats();
+});
+if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener)
+  navigator.mediaDevices.addEventListener("devicechange",listarDispositivos);
+
+/* destacar tile / tela cheia */
+$("grade").addEventListener("click",e=>{
+  const tile=e.target.closest(".tile"); if(!tile) return;
+  const jaPalco=tile.classList.contains("palco");
+  document.querySelectorAll(".tile.palco").forEach(t=>t.classList.remove("palco"));
+  if(!jaPalco) tile.classList.add("palco");
+});
+$("grade").addEventListener("dblclick",e=>{
+  const tile=e.target.closest(".tile"); if(!tile) return;
+  if(tile.requestFullscreen) tile.requestFullscreen().catch(()=>{});
+});
+
+/* atalhos de teclado */
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape"){ fecharConfig(); $("barraLateral").classList.remove("aberta"); return; }
+  if(!eu.naCall||e.metaKey||e.ctrlKey||e.altKey) return;
+  const alvo=e.target;
+  if(alvo&&(/INPUT|SELECT|TEXTAREA/.test(alvo.tagName))) return;
+  const k=e.key.toLowerCase();
+  if(k==="m") alternarMic();
+  else if(k==="v") alternarCam();
+  else if(k==="t") eu.telaOn?pararTela():iniciarTela();
+});
+window.addEventListener("beforeunload",()=>{ if(eu.naCall) enviar({tipo:"saiu"}); });
+
+/* ---------- início ---------- */
+(function iniciar(){
+  const convite=codigoDaUrl();
+  $("inputSala").value=convite||gerarCodigo();
+  mostrarConvite(convite);
+  if(convite) $("inputNome").focus();
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)
+    $("erroLobby").textContent="Este navegador não suporta chamada de vídeo. Abre no Brave/Chrome atualizado.";
+  listarDispositivos();
+  atualizarPrevia();
+  sincronizarUI();
+})();
+/* colou outro link de convite na mesma aba: troca a sala sem recarregar */
+window.addEventListener("hashchange",()=>{
+  if(eu.naCall) return;
+  const convite=codigoDaUrl();
+  if(convite&&convite!==extrairCodigo($("inputSala").value)){
+    $("inputSala").value=convite;
+    mostrarConvite(convite);
+    $("inputNome").focus();
+    toast("Convite reconhecido: sala "+convite+". Só colocar teu nome e entrar.");
+  }
+});
+</script>
+</body>
+</html>
