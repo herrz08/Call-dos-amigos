@@ -248,7 +248,7 @@
   #btnEnviar svg{width:20px;height:20px}
 
   /* ---------- configurações ---------- */
-  #modalConfig{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.7);display:grid;place-items:center;padding:16px}
+  #modalConfig,#modalTela{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.7);display:grid;place-items:center;padding:16px}
   .cartao-tela{width:min(440px,100%);background:var(--principal);border-radius:12px;box-shadow:var(--sombra);padding:22px}
   .cartao-tela h2{margin:0 0 8px;font-size:20px;color:var(--titulo)}
   .cartao-tela p{margin:0 0 16px;color:var(--mutado);font-size:14px;line-height:1.55}
@@ -340,6 +340,75 @@
     .controle .bola{width:42px;height:42px}
     .controle .bola svg{width:21px;height:21px}
     .controle.sair .bola{width:50px}
+  }
+
+  /* ---------- visual roxo (v.11): gradientes suaves, sem pesar ---------- */
+  :root{--roxo:#7c5cff;--roxo2:#a855f7;--rosa:#ec4899;--borda:rgba(167,139,250,.22);--texto2:#c4b5fd}
+  body{background:radial-gradient(900px 520px at 85% -10%,rgba(124,92,255,.28),transparent 60%),radial-gradient(700px 460px at -10% 110%,rgba(236,72,153,.16),transparent 60%),#23222b}
+  #rail{background:linear-gradient(180deg,#1d1b2e,#191722)}
+  .servidor{background:linear-gradient(145deg,#35324a,#2a283c);box-shadow:0 4px 14px rgba(0,0,0,.35)}
+  .servidor:hover,.servidor.ativo{background:linear-gradient(145deg,var(--roxo),var(--roxo2));box-shadow:0 6px 18px rgba(124,92,255,.45)}
+  #barraLateral{background:linear-gradient(180deg,rgba(43,41,61,.96),rgba(35,34,48,.96))}
+  .canal{border-radius:8px;transition:background .15s,color .15s}
+  .canal.ativo{background:linear-gradient(90deg,rgba(124,92,255,.38),rgba(168,85,247,.18));color:#fff}
+  #painelUsuario{background:rgba(24,23,34,.92)}
+  #principal{background:linear-gradient(160deg,rgba(49,48,66,.72),rgba(38,37,52,.82))}
+  #topo{background:rgba(30,29,43,.55);backdrop-filter:blur(8px)}
+  #codigoTopo{background:rgba(24,23,34,.75);border:1px solid var(--borda);border-radius:10px}
+  #btnCopiarCodigo,#btnCopiarLinkLobby,#btnEnviar,#banner button{background:linear-gradient(135deg,var(--roxo),var(--roxo2));border-radius:9px;box-shadow:0 4px 14px rgba(124,92,255,.35);transition:filter .15s,transform .1s}
+  #btnCopiarCodigo:hover,#btnCopiarLinkLobby:hover,#btnEnviar:hover{filter:brightness(1.14)}
+  #btnCopiarCodigo:active,#btnCopiarLinkLobby:active,#btnEnviar:active{transform:scale(.97)}
+  .btn-topo,.btn-icone{border-radius:9px;transition:background .15s,color .15s}
+  .btn-topo:hover,.btn-icone:hover{background:rgba(124,92,255,.22);color:#fff}
+  input,select{border-radius:10px;border-color:rgba(167,139,250,.25);background:rgba(24,23,34,.85);transition:border-color .15s,box-shadow .15s}
+  input:focus,select:focus{border-color:var(--roxo);box-shadow:0 0 0 3px rgba(124,92,255,.25);outline:none}
+  .cartao-lobby{background:linear-gradient(165deg,rgba(52,50,74,.94),rgba(35,34,48,.96));border:1px solid var(--borda);border-radius:20px;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+  .cartao-lobby h1{background:linear-gradient(90deg,#c4b5fd,#f0abfc);-webkit-background-clip:text;background-clip:text;color:transparent}
+  #previewWrap{border-radius:16px;border:1px solid var(--borda)}
+  .toggle .bola,.controle .bola{background:linear-gradient(145deg,#45425e,#35324a);box-shadow:0 5px 16px rgba(0,0,0,.38);transition:background .15s,transform .12s,box-shadow .15s}
+  .toggle .bola:hover,.controle:hover .bola{background:linear-gradient(145deg,#554f78,#403d5c);transform:translateY(-1px)}
+  .toggle.desligado .bola,.controle.desligado .bola{background:linear-gradient(145deg,#f4525a,#d92d36)}
+  .toggle.ligado .bola,.controle.ativo .bola{background:linear-gradient(145deg,#2fbf71,#1d8f4e);box-shadow:0 6px 18px rgba(35,165,90,.4)}
+  .controle.sair .bola{background:linear-gradient(145deg,#f4525a,#d92d36)}
+  #btnEntrar{background:linear-gradient(135deg,#2fbf71,#1d8f4e);border-radius:12px;box-shadow:0 8px 22px rgba(35,165,90,.35);transition:filter .15s,transform .1s}
+  #btnEntrar:hover{filter:brightness(1.1)} #btnEntrar:active{transform:scale(.98)}
+  #btnNovaSala,.btn-secundario{border-radius:10px;transition:background .15s,color .15s}
+  .tile{background:linear-gradient(160deg,#2c2a3e,#1f1e2c);border:1px solid rgba(167,139,250,.16);border-radius:18px;box-shadow:0 12px 32px rgba(0,0,0,.42)}
+  .tile.falando{box-shadow:0 0 0 3px var(--verde),0 0 26px rgba(35,165,90,.45)}
+  .tile .etiqueta,.tile .qualidade,.tile .conectando{border-radius:8px;backdrop-filter:blur(4px)}
+  #pilula{background:rgba(30,29,43,.88);border:1px solid var(--borda);border-radius:22px;backdrop-filter:blur(12px);box-shadow:0 16px 42px rgba(0,0,0,.5)}
+  #painelChat{background:linear-gradient(180deg,rgba(43,41,61,.97),rgba(35,34,48,.97))}
+  #modalConfig,#modalTela{background:rgba(12,11,20,.72);backdrop-filter:blur(5px)}
+  .cartao-tela,.cartao-config{background:linear-gradient(165deg,#37354e,#29273c);border:1px solid var(--borda);border-radius:20px;box-shadow:0 22px 56px rgba(0,0,0,.55)}
+  .cab-config{background:transparent}
+  .opcao-tela{border-radius:14px;border-color:rgba(167,139,250,.22);background:rgba(24,23,34,.55);transition:border-color .15s,background .15s,transform .12s}
+  .opcao-tela:hover{border-color:var(--roxo);background:rgba(124,92,255,.16);transform:translateY(-1px)}
+  .opcao-tela:active{transform:scale(.99)}
+  .toast{background:rgba(24,23,34,.94);border:1px solid var(--borda);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+  .avatar{box-shadow:0 4px 12px rgba(0,0,0,.35)}
+  .avatar.falando{box-shadow:0 0 0 2px var(--verde),0 0 16px rgba(35,165,90,.55)}
+  #versaoCantinho{position:fixed;right:10px;bottom:calc(8px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));z-index:18;pointer-events:none;font-size:11px;font-weight:600;letter-spacing:.02em;color:rgba(196,181,253,.75);background:rgba(24,23,34,.55);border:1px solid rgba(167,139,250,.2);border-radius:999px;padding:2px 9px;backdrop-filter:blur(6px)}
+  @media (max-width:760px){
+    #versaoCantinho{right:8px;bottom:calc(92px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));font-size:10.5px;padding:2px 8px}
+    #lobby{padding:14px 10px}
+    .cartao-lobby{border-radius:18px;padding:18px 16px}
+    .cartao-tela,.cartao-config{width:min(440px,calc(100vw - 20px));max-height:calc(100dvh - 24px);overflow-y:auto;border-radius:18px}
+    .cartao-tela{padding:20px 16px}
+    .opcao-tela{padding:14px}
+    #modalConfig,#modalTela{padding:10px}
+    #grade{padding:10px 10px 4px}
+    .tile{border-radius:14px}
+    #barraControles{padding:6px 8px calc(10px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+    #pilula{border-radius:20px}
+    #topo{padding:0 8px 0 12px;gap:6px}
+    #codigoTopo{padding:4px 5px 4px 8px;font-size:12px}
+    #toasts{bottom:calc(126px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  }
+  @media (max-width:420px){
+    #versaoCantinho{bottom:calc(86px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+    .cartao-lobby h1{font-size:20px}
+    .toggle .bola{width:48px;height:48px}
+    #btnEntrar{padding:12px}
   }
 </style>
 </head>
@@ -454,7 +523,7 @@
         <button id="btnCopiarLinkLobby" type="button"><svg class="ic"><use href="#i-copiar"/></svg>Copiar código da sala</button>
         <button id="btnEntrar"><svg class="ic cheio"><use href="#i-entrar"/></svg><span>Entrar na call</span></button>
         <p id="erroLobby" role="alert"></p>
-        <p class="dica-lobby">Funciona melhor com <b>até 6 pessoas</b>. Transmitir a tela (sem som da tela, mic aberto, sem retorno) funciona no <b>PC (Brave/Chrome)</b>; no celular dá pra entrar, falar, ligar a câmera e assistir. No celular, instala na tela inicial (Configurações → Celular e segundo plano) e usa a <b>janelinha</b> pra trocar de app sem a call morrer — site não segura o mic em segundo plano igual app nativo.</p>
+        <p class="dica-lobby">Funciona melhor com <b>até 6 pessoas</b>. Transmitir a tela com ou sem som (mic aberto, sem retorno) funciona no <b>PC (Brave/Chrome)</b>; no celular dá pra entrar, falar, ligar a câmera e assistir. No celular, instala na tela inicial (Configurações → Celular e segundo plano) e usa a <b>janelinha</b> pra trocar de app sem a call morrer — site não segura o mic em segundo plano igual app nativo.</p>
       </div>
     </section>
 
@@ -490,6 +559,19 @@
       <button id="btnEnviar" type="submit" title="Enviar" aria-label="Enviar mensagem"><svg class="ic"><use href="#i-enviar"/></svg></button>
     </form>
   </aside>
+</div>
+
+<!-- escolha da transmissão -->
+<div id="modalTela" hidden role="dialog" aria-modal="true" aria-labelledby="tituloTela">
+  <div class="cartao-tela">
+    <h2 id="tituloTela">Transmitir a tela</h2>
+    <p>Com som, escolhe a <b>janela</b> do jogo/vídeo (ou a aba dele): o som vem só dela, teu mic continua aberto separado e não dá retorno. Tela inteira pode devolver a voz da call em eco.</p>
+    <div class="opcoes-tela">
+      <button class="opcao-tela" id="btnTelaComSom" type="button"><b>Transmitir com som</b><span>Som da janela/aba escolhida + teu microfone, sem ouvir teu mic de novo dentro da transmissão.</span></button>
+      <button class="opcao-tela" id="btnTelaSemSom" type="button"><b>Transmitir sem som</b><span>Só a imagem. Teu mic continua aberto pra falar, sem retorno garantido.</span></button>
+    </div>
+    <button class="btn-cancelar-tela" id="btnTelaCancelar" type="button">Cancelar</button>
+  </div>
 </div>
 
 <!-- configurações -->
@@ -579,6 +661,7 @@
 </div>
 
 
+<div id="versaoCantinho" aria-hidden="true"></div>
 <div id="toasts" aria-live="polite"></div>
 
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
@@ -592,7 +675,8 @@
 const $ = (id) => document.getElementById(id);
 /* versão do site: trocar a cada publicação — aparece no diagnóstico e na
    presença, pra os dois lados conferirem que estão na mesma versão (Ctrl+F5) */
-const VERSAO = "2026-12-25.10";
+const VERSAO = "2026-12-25.11";
+$("versaoCantinho").textContent="v"+VERSAO;
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 
 /* ---------- estado ---------- */
@@ -1638,38 +1722,75 @@ function pedirTransmissao(){
     toast("Este navegador não deixa transmitir a tela; câmera e voz funcionam. Pra transmitir, usa o Brave ou o Chrome no PC (ou um navegador de celular que suporte).",7000);
     return;
   }
-  iniciarTela();
+  $("modalTela").hidden=false;
+  $("btnTelaComSom").focus();
 }
-async function iniciarTela(){
+function fecharEscolhaTela(){ $("modalTela").hidden=true; }
+async function iniciarTela(comSom){
+  fecharEscolhaTela();
   if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){
     toast("Este navegador não deixa transmitir a tela; câmera e voz funcionam. Pra transmitir, usa o Brave ou o Chrome no PC (ou um navegador de celular que suporte).",7000);
     return;
   }
   const q=QUALIDADES[prefs.qualidade].tela;
+  /* Com som sem retorno: o áudio capturado tem que ser SÓ da janela/aba
+     escolhida. systemAudio:"exclude" tira o áudio do sistema (que traria a
+     voz da call de volta em eco e o mic duplicado dentro da transmissão),
+     selfBrowserSurface:"exclude" impede escolher esta aba da call, e
+     monitorTypeSurfaces:"exclude" tira a tela inteira do seletor — sobra
+     janela/aba, que é onde o som vem limpo. O mic vai separado, como sempre,
+     e NÃO muta: dá pra falar junto com o som do jogo/vídeo.
+     preferCurrentTab fica de fora de propósito: a aba atual é a da call. */
+  const opcoes={
+    video:{width:{max:q.w},height:{max:q.h},frameRate:{max:q.fps},displaySurface:{ideal:"window"}},
+    audio:comSom?{echoCancellation:false,noiseSuppression:false,autoGainControl:false}:false,
+    systemAudio:"exclude", selfBrowserSurface:"exclude",
+    monitorTypeSurfaces:comSom?"exclude":"include", surfaceSwitching:"include",
+  };
   let stream;
   try{
-    stream=await navigator.mediaDevices.getDisplayMedia({
-      /* displaySurface ideal "window": o seletor abre preferindo janela —
-         janela do jogo/vídeo não captura a voz da call; tela inteira captura */
-      video:{width:{max:q.w},height:{max:q.h},frameRate:{max:q.fps},displaySurface:{ideal:"window"}},
-      audio:false,
-      systemAudio:"exclude", selfBrowserSurface:"exclude",
-      monitorTypeSurfaces:"include", surfaceSwitching:"include",
-    });
+    stream=await navigator.mediaDevices.getDisplayMedia(opcoes);
   }catch(e){
     if(e&&(e.name==="NotAllowedError"||e.name==="AbortError")){ toast("Transmissão cancelada."); return; }
-    try{ stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false}); }
-    catch(e2){ toast("Não consegui capturar a tela neste navegador."); return; }
+    /* navegador antigo pode recusar as opções novas: tenta de novo mantendo
+       as proteções anti-retorno que ele aceitar */
+    try{
+      stream=await navigator.mediaDevices.getDisplayMedia({
+        video:{displaySurface:{ideal:"window"}},
+        audio:comSom, systemAudio:"exclude", selfBrowserSurface:"exclude",
+      });
+    }catch(e2){
+      if(e2&&(e2.name==="NotAllowedError"||e2.name==="AbortError")){ toast("Transmissão cancelada."); return; }
+      try{ stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:comSom}); }
+      catch(e3){ toast("Não consegui capturar a tela neste navegador."); return; }
+    }
   }
-  stream.getAudioTracks().forEach(t=>{ t.stop(); stream.removeTrack(t); }); /* sem som = sem retorno, garantido */
+  const v=stream.getVideoTracks()[0];
+  const superficie=(v&&v.getSettings&&v.getSettings().displaySurface)||"";
+  let faixaAudio=stream.getAudioTracks()[0]||null;
+  if(!comSom){
+    stream.getAudioTracks().forEach(t=>{ t.stop(); stream.removeTrack(t); }); /* sem som = sem retorno, garantido */
+    faixaAudio=null;
+  }else if(faixaAudio){
+    const rotulo=(faixaAudio.label||"").toLowerCase();
+    const audioDoSistema=superficie==="monitor"||rotulo.includes("system")||rotulo.includes("sistema");
+    if(audioDoSistema){
+      /* o navegador devolveu áudio do sistema mesmo com as proteções: esse
+         som traria a voz da call de volta (retorno/eco e mic duplicado).
+         Tira só o som da transmissão e mantém imagem + mic aberto. */
+      faixaAudio.stop(); stream.removeTrack(faixaAudio); faixaAudio=null;
+      toast("O navegador capturou o som do sistema inteiro, que devolveria a voz da call em eco — tirei o som da transmissão pra não dar retorno. Teu mic segue aberto. Pra transmitir com som, escolhe a janela do jogo/vídeo ou a aba dele, não a tela inteira.",9000);
+    }
+  }
   streamTela=stream; ultimoIdTela=stream.id; eu.telaOn=true;
   aplicarMuteRecebido();
-  const v=stream.getVideoTracks()[0];
   if(v){ v.contentHint=q.fps>=60?"motion":"detail"; v.addEventListener("ended",()=>pararTela()); }
   anunciarEstado();                       // avisa antes: os pares sabem qual stream é a tela
   for(const par of pares.values()) adicionarTelaAoPar(par);
   mostrarTileTelaLocal(); sincronizarUI();
-  toast("Transmitindo sua tela sem som — sem retorno. Teu mic continua aberto pra falar.");
+  if(comSom&&faixaAudio) toast("Transmitindo com som da janela/aba — teu mic continua aberto separado, sem retorno.");
+  else if(comSom) toast("Transmitindo sem o som da janela: este navegador não entregou o áudio dela (em alguns, som só vem compartilhando a aba). Teu mic continua aberto.",8000);
+  else toast("Transmitindo sua tela sem som — sem retorno. Teu mic continua aberto pra falar.");
 }
 function pararTela(){
   if(!eu.telaOn&&!streamTela) return;
@@ -2018,6 +2139,10 @@ $("btnMicPainel").addEventListener("click",alternarMic);
 $("btnCam").addEventListener("click",alternarCam);
 $("btnCamLobby").addEventListener("click",alternarCam);
 $("btnTela").addEventListener("click",pedirTransmissao);
+$("btnTelaComSom").addEventListener("click",()=>iniciarTela(true));
+$("btnTelaSemSom").addEventListener("click",()=>iniciarTela(false));
+$("btnTelaCancelar").addEventListener("click",fecharEscolhaTela);
+$("modalTela").addEventListener("click",e=>{ if(e.target===$("modalTela")) fecharEscolhaTela(); });
 $("btnVirarCam").addEventListener("click",virarCamera);
 $("btnVirarCamConfig").addEventListener("click",virarCamera);
 $("btnPip").addEventListener("click",alternarJanelinha);
