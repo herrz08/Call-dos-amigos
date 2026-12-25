@@ -4,7 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<link rel="icon" href="data:,">
+<link rel="icon" href="icone.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#5865f2">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Call dos amigos">
+<link rel="apple-touch-icon" href="icone.svg">
 <title>Call dos amigos</title>
 <style>
   /* ===== Call dos amigos — sala de voz estilo Discord, lite =====
@@ -359,6 +366,7 @@
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></symbol>
   <symbol id="i-enviar" viewBox="0 0 24 24"><path d="M21 3 10.5 13.5M21 3l-6.8 18-3.7-7.5L3 9.8z"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-pip" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1"/></symbol>
   <symbol id="i-casa" viewBox="0 0 24 24"><path d="m3.5 10.5 8.5-7 8.5 7M5.5 9v11h13V9"/></symbol>
 </defs></svg>
 
@@ -447,7 +455,7 @@
         <button id="btnCopiarLinkLobby" type="button"><svg class="ic"><use href="#i-copiar"/></svg>Copiar código da sala</button>
         <button id="btnEntrar"><svg class="ic cheio"><use href="#i-entrar"/></svg><span>Entrar na call</span></button>
         <p id="erroLobby" role="alert"></p>
-        <p class="dica-lobby">Funciona melhor com <b>até 6 pessoas</b>. Transmitir a tela com som funciona no <b>PC (Brave/Chrome)</b>; no celular dá pra entrar, falar, ligar a câmera e assistir.</p>
+        <p class="dica-lobby">Funciona melhor com <b>até 6 pessoas</b>. Transmitir a tela com som funciona no <b>PC (Brave/Chrome)</b>; no celular dá pra entrar, falar, ligar a câmera e assistir. No celular, instala na tela inicial (Configurações → Celular e segundo plano) e usa a <b>janelinha</b> pra trocar de app sem a call morrer — site não segura o mic em segundo plano igual app nativo.</p>
       </div>
     </section>
 
@@ -461,6 +469,7 @@
           <button class="controle desligado" id="btnCam" aria-pressed="false"><span class="bola"><svg class="ic"><use href="#i-cam-off"/></svg></span><span>Câmera</span></button>
           <button class="controle" id="btnVirarCam" hidden aria-label="Virar câmera frente e trás"><span class="bola"><svg class="ic"><use href="#i-cam"/></svg></span><span>Virar</span></button>
           <button class="controle" id="btnTela" aria-pressed="false"><span class="bola"><svg class="ic"><use href="#i-tela"/></svg></span><span>Transmitir tela</span></button>
+          <button class="controle" id="btnPip" aria-pressed="false" title="Janelinha flutuante (Picture-in-Picture)"><span class="bola"><svg class="ic"><use href="#i-pip"/></svg></span><span>Janelinha</span></button>
           <button class="controle" id="btnFone" aria-pressed="false"><span class="bola"><svg class="ic"><use href="#i-fone"/></svg></span><span>Ensordecer</span></button>
           <button class="controle" id="btnChat" aria-pressed="false"><span class="bola"><svg class="ic"><use href="#i-chat"/></svg></span><span>Chat</span></button>
           <button class="controle" id="btnConfig"><span class="bola"><svg class="ic"><use href="#i-config"/></svg></span><span>Configurações</span></button>
@@ -540,6 +549,18 @@
       </div>
       <p class="ajuda">No celular a câmera funciona normal, frente e trás. Transmitir a tela depende do navegador: se ele não deixar, o botão avisa aqui dentro e voz/câmera seguem funcionando.</p>
 
+      <h3>Celular e segundo plano</h3>
+      <label class="interruptor">
+        <span class="texto"><b>Manter a tela acesa durante a call</b><span>Impede a tela de apagar sozinha enquanto tu tá na call (ligado por padrão no celular). Gasta um pouco mais de bateria; desliga se preferir.</span></span>
+        <input type="checkbox" id="chkTelaAcesa"><span class="trilho"></span>
+      </label>
+      <div class="linha-config" style="margin-top:8px">
+        <button class="btn-secundario" id="btnPipConfig" type="button">Abrir janelinha (Picture-in-Picture)</button>
+        <button class="btn-secundario" id="btnInstalar" type="button" hidden>Instalar na tela inicial</button>
+      </div>
+      <p class="ajuda" id="ajudaInstalar">Instalar na tela inicial: no Chrome do celular, menu ⋮ → “Adicionar à tela inicial” / “Instalar app”. Se o botão de instalar aparecer aqui, usa ele.</p>
+      <p class="ajuda"><b>Limite honesto:</b> site não consegue manter o microfone em segundo plano igual o Discord do celular (que é app nativo com serviço próprio). Se trocar de app ou apagar a tela, o navegador pausa mic/câmera. O que segura a call: tela acesa (acima), <b>janelinha flutuante</b> aberta ao trocar de app, e os controles na <b>notificação de mídia</b> do sistema (pausar = mutar, tocar = desmutar, parar = sair — onde o navegador mostrar). Ao voltar pra aba, mic/câmera se recuperam sozinhos. Pra gastar pouca internet/bateria, usa a qualidade <b>Econômica</b> abaixo.</p>
+
       <h3>Qualidade e economia</h3>
       <label for="selQualidade">Qualidade da câmera e da transmissão</label>
       <select id="selQualidade">
@@ -591,7 +612,7 @@
 const $ = (id) => document.getElementById(id);
 /* versão do site: trocar a cada publicação — aparece no diagnóstico e na
    presença, pra os dois lados conferirem que estão na mesma versão (Ctrl+F5) */
-const VERSAO = "2026-12-25.8";
+const VERSAO = "2026-12-25.9";
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 
 /* ---------- estado ---------- */
@@ -600,7 +621,7 @@ const eu = {
   nome: "", sala: "", naCall: false,
   micOn: true, camOn: false, telaOn: false, surdo: false,
 };
-const prefs = { micId:"", camId:"", saidaId:"", qualidade:"normal", eco:true, ruido:true, ganho:true, volMic:100, facing:"user", stats:false, silenciarCallTela:false };
+const prefs = { micId:"", camId:"", saidaId:"", qualidade:"normal", eco:true, ruido:true, ganho:true, volMic:100, facing:"user", stats:false, silenciarCallTela:false, telaAcesa:(window.matchMedia&&matchMedia("(pointer:coarse)").matches)||/Android|iPhone|iPad/i.test(navigator.userAgent) };
 const QUALIDADES = {
   economica:{ cam:{w:640,h:360,fps:24,bps:450000},  tela:{w:1280,h:720,fps:30,bps:1400000} },
   normal:   { cam:{w:1280,h:720,fps:30,bps:1100000}, tela:{w:1920,h:1080,fps:30,bps:2600000} },
@@ -617,6 +638,8 @@ let micMuteAutoTela = false;            // mic mutado automaticamente ao transmi
 let telaComSomAtual = false;            // transmissão atual tem áudio (risco de retorno)
 let ultimoIdTela = null;                // id do stream de tela (classifica nos pares)
 let ctxAudio = null;                    // p/ detectar quem está falando + teste de som
+let travaTela = null;                    // Wake Lock: tela acesa durante a call
+let promptInstalar = null;               // beforeinstallprompt (PWA)
 
 /* rede */
 let cliente = null, topico = "", brokerAtual = -1, reconectando = false;
@@ -920,6 +943,7 @@ function sincronizarUI(){
   $("meuStatus").textContent=eu.naCall?(tela?"transmitindo a tela":"na call"):"fora da call";
   atualizarLista();
   atualizarTileLocal();
+  atualizarSessaoMidia();
 }
 
 /* ---------- tiles (quadradinhos de vídeo) ---------- */
@@ -1848,6 +1872,7 @@ async function entrar(){
   timerWatchdog=setInterval(vigiaConexao,3000);
   btn.disabled=false; btn.querySelector("span").textContent="Entrar na call";
   sincronizarUI(); atualizarPrevia();
+  manterTelaAcesa(); atualizarSessaoMidia();
   toast("Você entrou! Pra chamar os amigos, manda o link da sala — ele termina com #sala="+codigo+" — ou o código "+codigo+" junto com o link desta página.");
 }
 function sairDaCall(avisar){
@@ -1865,9 +1890,116 @@ function sairDaCall(avisar){
   $("sala").hidden=true; $("lobby").hidden=false;
   $("codigoTopo").hidden=true;
   $("tituloTopo").textContent="call-geral"; $("nomeCanalVoz").textContent="call-geral";
+  soltarTelaAcesa(); limparSessaoMidia();
+  if(document.pictureInPictureElement) document.exitPictureInPicture().catch(()=>{});
   if(eu.camOn) desligarCam();          // apaga a luzinha da câmera ao sair
   sincronizarUI(); atualizarPrevia();
   if(avisar!==false) toast("Você saiu da call. O código continua o mesmo pra voltar.");
+}
+
+
+/* ---------- celular: tela acesa, notificação, janelinha, PWA ----------
+   Limite real: site/PWA não mantém mic em segundo plano como app nativo
+   (Discord usa serviço em primeiro plano do Android). O navegador pausa
+   mic/câmera ao trocar de app ou apagar a tela. Mitigações honestas:
+   Wake Lock (tela acesa), Media Session (controles na notificação),
+   Picture-in-Picture (janelinha mantém a aba viva) e recuperação ao voltar. */
+async function manterTelaAcesa(){
+  if(!eu.naCall||!prefs.telaAcesa||travaTela||document.visibilityState!=="visible") return;
+  if(!("wakeLock" in navigator)) return;
+  try{
+    travaTela=await navigator.wakeLock.request("screen");
+    travaTela.addEventListener("release",()=>{ travaTela=null; });
+  }catch(e){ travaTela=null; }
+}
+function soltarTelaAcesa(){
+  if(travaTela){ try{ travaTela.release(); }catch(e){} travaTela=null; }
+}
+function atualizarSessaoMidia(){
+  if(!("mediaSession" in navigator)) return;
+  try{
+    if(!eu.naCall){ limparSessaoMidia(); return; }
+    navigator.mediaSession.metadata=new MediaMetadata({
+      title:"Call dos amigos — sala "+eu.sala,
+      artist:eu.micOn?"Microfone aberto":"Microfone mutado",
+      album:"Pausar = mutar · Tocar = desmutar · Parar = sair",
+      artwork:[{src:"icone.svg",sizes:"512x512",type:"image/svg+xml"}],
+    });
+    navigator.mediaSession.playbackState=eu.micOn?"playing":"paused";
+    const acao=(nome,fn)=>{ try{ navigator.mediaSession.setActionHandler(nome,fn); }catch(e){} };
+    acao("play",()=>{ if(!eu.micOn) ligarMic(); });
+    acao("pause",()=>{ if(eu.micOn) desligarMic(); });
+    acao("stop",()=>sairDaCall(true));
+    acao("previoustrack",()=>alternarSurdo());
+    acao("nexttrack",()=>alternarSurdo());
+  }catch(e){}
+}
+function limparSessaoMidia(){
+  if(!("mediaSession" in navigator)) return;
+  try{
+    navigator.mediaSession.metadata=null;
+    navigator.mediaSession.playbackState="none";
+    ["play","pause","stop","previoustrack","nexttrack"].forEach(n=>{
+      try{ navigator.mediaSession.setActionHandler(n,null); }catch(e){}
+    });
+  }catch(e){}
+}
+async function alternarJanelinha(){
+  if(!document.pictureInPictureEnabled){
+    toast("Este navegador não suporta janelinha flutuante. Mantém a tela acesa e a aba aberta pra call não pausar.",7000);
+    return;
+  }
+  try{
+    if(document.pictureInPictureElement){ await document.exitPictureInPicture(); return; }
+    /* prefere vídeo de amigo/tela transmitida; senão a própria câmera */
+    const candidatos=[...document.querySelectorAll("#grade .tile video")]
+      .filter(v=>v.srcObject&&!v.hidden&&v.readyState>=2);
+    const alvo=candidatos.find(v=>v.closest(".tile")?.dataset.dono!==eu.id)||candidatos[0];
+    if(!alvo){
+      toast("Liga a câmera (ou espera alguém ligar/transmitir) pra abrir a janelinha. Sem vídeo, mantém a tela acesa.",7000);
+      return;
+    }
+    await alvo.requestPictureInPicture();
+    toast("Janelinha aberta: agora dá pra trocar de app mantendo a call viva. Fecha a janelinha pra voltar.",6000);
+  }catch(e){
+    toast("Não consegui abrir a janelinha neste navegador. Mantém a tela acesa e a aba aberta.",7000);
+  }
+}
+async function recuperarMidiaAoVoltar(){
+  if(!eu.naCall) return;
+  manterTelaAcesa();
+  atualizarSessaoMidia();
+  garantirCtxAudio();
+  document.querySelectorAll("audio[data-remoto]").forEach(el=>{
+    if(el.srcObject&&el.paused) el.play().catch(()=>{});
+  });
+  let recuperou=false;
+  if(eu.micOn&&(!trackMic||trackMic.readyState==="ended")){
+    try{ await definirMic(await pegarMic()); recuperou=true; }catch(e){}
+  }else if(trackMic){ trackMic.enabled=eu.micOn; }
+  if(eu.camOn&&(!trackCam||trackCam.readyState==="ended")){
+    try{ await definirCam(await pegarCam()); recuperou=true; }catch(e){}
+  }
+  if(recuperou){ anunciarEstado(); sincronizarUI(); toast("Voltou: microfone/câmera recuperados sem sair da call."); }
+}
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="visible") recuperarMidiaAoVoltar();
+  /* hidden: o navegador pode pausar mic/câmera — nada a forçar aqui;
+     a recuperação acontece ao voltar (acima). */
+});
+window.addEventListener("beforeinstallprompt",e=>{
+  e.preventDefault(); promptInstalar=e;
+  $("btnInstalar").hidden=false;
+  $("ajudaInstalar").textContent="Dá pra instalar como app na tela inicial pelo botão acima — abre sem barra do navegador e fica mais fácil de voltar pra call.";
+});
+window.addEventListener("appinstalled",()=>{
+  promptInstalar=null; $("btnInstalar").hidden=true;
+  toast("Instalado na tela inicial. Abre por lá nas próximas calls.");
+});
+if("serviceWorker" in navigator&&(location.protocol==="https:"||location.hostname==="localhost")){
+  window.addEventListener("load",()=>{
+    navigator.serviceWorker.register("sw.js").catch(()=>{});
+  });
 }
 
 /* ---------- eventos ---------- */
@@ -1941,6 +2073,20 @@ $("btnCancelarTela").addEventListener("click",fecharEscolhaTela);
 $("modalTela").addEventListener("click",e=>{ if(e.target===$("modalTela")) fecharEscolhaTela(); });
 $("btnVirarCam").addEventListener("click",virarCamera);
 $("btnVirarCamConfig").addEventListener("click",virarCamera);
+$("btnPip").addEventListener("click",alternarJanelinha);
+$("btnPipConfig").addEventListener("click",alternarJanelinha);
+$("btnInstalar").addEventListener("click",async()=>{
+  if(!promptInstalar){ toast("Usa o menu ⋮ do navegador → Adicionar à tela inicial / Instalar app."); return; }
+  promptInstalar.prompt();
+  try{ await promptInstalar.userChoice; }catch(e){}
+  promptInstalar=null; $("btnInstalar").hidden=true;
+});
+$("chkTelaAcesa").checked=prefs.telaAcesa;
+$("chkTelaAcesa").addEventListener("change",e=>{
+  prefs.telaAcesa=e.target.checked;
+  if(prefs.telaAcesa){ manterTelaAcesa(); toast("Tela acesa durante a call: ligada."); }
+  else{ soltarTelaAcesa(); toast("Tela acesa durante a call: desligada. Se a tela apagar, o navegador pausa o mic."); }
+});
 $("btnFone").addEventListener("click",alternarSurdo);
 $("btnFonePainel").addEventListener("click",alternarSurdo);
 $("btnSair").addEventListener("click",()=>sairDaCall(true));
