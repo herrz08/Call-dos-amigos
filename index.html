@@ -241,7 +241,18 @@
   #btnEnviar svg{width:20px;height:20px}
 
   /* ---------- configurações ---------- */
-  #modalConfig{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.7);display:grid;place-items:center;padding:16px}
+  #modalConfig,#modalTela{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.7);display:grid;place-items:center;padding:16px}
+  #modalTela{z-index:21}
+  .cartao-tela{width:min(440px,100%);background:var(--principal);border-radius:12px;box-shadow:var(--sombra);padding:22px}
+  .cartao-tela h2{margin:0 0 8px;font-size:20px;color:var(--titulo)}
+  .cartao-tela p{margin:0 0 16px;color:var(--mutado);font-size:14px;line-height:1.55}
+  .opcoes-tela{display:grid;gap:10px}
+  .opcao-tela{text-align:left;background:var(--cartao);color:var(--texto);border:1px solid var(--hover);border-radius:10px;padding:14px 16px;cursor:pointer}
+  .opcao-tela:hover{background:var(--hover);color:#fff}
+  .opcao-tela b{display:block;font-size:15.5px;color:var(--titulo);margin-bottom:3px}
+  .opcao-tela span{font-size:13px;color:var(--mutado);line-height:1.45}
+  .btn-cancelar-tela{width:100%;margin-top:10px;background:none;color:var(--mutado);border:0;padding:10px;font-weight:600;cursor:pointer}
+  .btn-cancelar-tela:hover{color:#fff}
   .cartao-config{width:min(520px,100%);max-height:min(88dvh,760px);overflow-y:auto;background:var(--principal);
     border-radius:12px;box-shadow:var(--sombra);scrollbar-width:thin}
   .cab-config{position:sticky;top:0;background:var(--principal);display:flex;align-items:center;
@@ -513,6 +524,13 @@
       </div>
       <p class="ajuda" id="ajudaSaida">É por onde você ouve os amigos e o som das transmissões.</p>
 
+      <h3>Transmissão de tela</h3>
+      <label class="interruptor">
+        <span class="texto"><b>Silenciar a call pra mim enquanto transmito com som</b><span>Corta o retorno na origem: enquanto tu transmite com som, tu não ouve os amigos, então a voz deles não volta capturada. O som volta sozinho ao parar a transmissão.</span></span>
+        <input type="checkbox" id="chkSilenciarCallTela"><span class="trilho"></span>
+      </label>
+      <p class="ajuda">Dica sem precisar silenciar: transmite a <b>janela</b> do jogo/vídeo em vez da tela inteira, ou transmite <b>sem som</b> — sem som não tem retorno.</p>
+
       <h3>Câmera</h3>
       <label for="selCam">Dispositivo de câmera</label>
       <select id="selCam"><option value="">Padrão do sistema</option></select>
@@ -547,6 +565,19 @@
   </div>
 </div>
 
+<!-- escolha da transmissão: com ou sem som (retorno/eco) -->
+<div id="modalTela" hidden role="dialog" aria-modal="true" aria-labelledby="tituloTela">
+  <div class="cartao-tela">
+    <h2 id="tituloTela">Transmitir a tela</h2>
+    <p>Pra não dar retorno: com som, compartilha a <b>janela</b> do jogo ou vídeo em vez da tela inteira. Tela inteira com som captura também a voz dos amigos na call e devolve pra eles em eco.</p>
+    <div class="opcoes-tela">
+      <button class="opcao-tela" id="btnTelaComSom" type="button"><b>Transmitir com som</b><span>Som do jogo/vídeo junto. Prefere a janela, não a tela inteira. Teu mic muta sozinho pra não dar eco.</span></button>
+      <button class="opcao-tela" id="btnTelaSemSom" type="button"><b>Transmitir sem som</b><span>Só a imagem, sem retorno garantido. Tu continua falando pelo microfone.</span></button>
+    </div>
+    <button class="btn-cancelar-tela" id="btnCancelarTela" type="button">Cancelar</button>
+  </div>
+</div>
+
 <div id="toasts" aria-live="polite"></div>
 
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
@@ -560,7 +591,7 @@
 const $ = (id) => document.getElementById(id);
 /* versão do site: trocar a cada publicação — aparece no diagnóstico e na
    presença, pra os dois lados conferirem que estão na mesma versão (Ctrl+F5) */
-const VERSAO = "2026-12-25.7";
+const VERSAO = "2026-12-25.8";
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 
 /* ---------- estado ---------- */
@@ -569,7 +600,7 @@ const eu = {
   nome: "", sala: "", naCall: false,
   micOn: true, camOn: false, telaOn: false, surdo: false,
 };
-const prefs = { micId:"", camId:"", saidaId:"", qualidade:"normal", eco:true, ruido:true, ganho:true, volMic:100, facing:"user", stats:false };
+const prefs = { micId:"", camId:"", saidaId:"", qualidade:"normal", eco:true, ruido:true, ganho:true, volMic:100, facing:"user", stats:false, silenciarCallTela:false };
 const QUALIDADES = {
   economica:{ cam:{w:640,h:360,fps:24,bps:450000},  tela:{w:1280,h:720,fps:30,bps:1400000} },
   normal:   { cam:{w:1280,h:720,fps:30,bps:1100000}, tela:{w:1920,h:1080,fps:30,bps:2600000} },
@@ -583,6 +614,7 @@ let trackMic = null, trackCam = null;
 let trackMicEnvio = null, ganhoMic = null, fonteMic = null;  // mic com volume aplicado (o que vai pros pares)
 let streamTela = null;                  // transmissão de tela
 let micMuteAutoTela = false;            // mic mutado automaticamente ao transmitir tela com som (eco)
+let telaComSomAtual = false;            // transmissão atual tem áudio (risco de retorno)
 let ultimoIdTela = null;                // id do stream de tela (classifica nos pares)
 let ctxAudio = null;                    // p/ detectar quem está falando + teste de som
 
@@ -1530,8 +1562,16 @@ function reorganizarTracks(par){
   }
   atualizarPar(par);
 }
+/* áudio recebido muta se ensurdecido OU se a opção anti-retorno tá ligada
+   enquanto transmite com som (a voz dos amigos não sai no PC, então a
+   captura da tela inteira não tem o que devolver em eco) */
+function callSilenciadaPorTransmissao(){ return prefs.silenciarCallTela&&eu.telaOn&&telaComSomAtual; }
+function aplicarMuteRecebido(){
+  const mudo=eu.surdo||callSilenciadaPorTransmissao();
+  document.querySelectorAll("audio[data-remoto]").forEach(el=>{ el.muted=mudo; });
+}
 function tocarAudio(el){
-  el.muted=eu.surdo;
+  el.muted=eu.surdo||callSilenciadaPorTransmissao();
   aplicarSaida(el);
   if(el.srcObject) el.play().catch(()=>{
     banner("O navegador segurou o som da call.",true);
@@ -1594,7 +1634,18 @@ function adicionarTelaAoPar(par){
   if(a&&!par.senderTelaAudio) par.senderTelaAudio=par.pc.addTrack(a,streamTela);
   aplicarLimitesPar(par);
 }
-async function iniciarTela(){
+function pedirTransmissao(){
+  if(eu.telaOn){ pararTela(); return; }
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){
+    toast("Este navegador não deixa transmitir a tela; câmera e voz funcionam. Pra transmitir, usa o Brave ou o Chrome no PC (ou um navegador de celular que suporte).",7000);
+    return;
+  }
+  $("modalTela").hidden=false;
+  $("btnTelaComSom").focus();
+}
+function fecharEscolhaTela(){ $("modalTela").hidden=true; }
+async function iniciarTela(comSom){
+  fecharEscolhaTela();
   if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){
     toast("Este navegador não deixa transmitir a tela; câmera e voz funcionam. Pra transmitir, usa o Brave ou o Chrome no PC (ou um navegador de celular que suporte).",7000);
     return;
@@ -1603,32 +1654,43 @@ async function iniciarTela(){
   let stream;
   try{
     stream=await navigator.mediaDevices.getDisplayMedia({
-      video:{width:{max:q.w},height:{max:q.h},frameRate:{max:q.fps}},
-      audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:2},
-      systemAudio:"include", selfBrowserSurface:"exclude",
+      /* displaySurface ideal "window": o seletor abre preferindo janela —
+         janela do jogo/vídeo não captura a voz da call; tela inteira captura */
+      video:{width:{max:q.w},height:{max:q.h},frameRate:{max:q.fps},displaySurface:{ideal:"window"}},
+      audio:comSom?{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:2}:false,
+      systemAudio:comSom?"include":"exclude", selfBrowserSurface:"exclude",
       monitorTypeSurfaces:"include", surfaceSwitching:"include",
     });
   }catch(e){
     if(e&&(e.name==="NotAllowedError"||e.name==="AbortError")){ toast("Transmissão cancelada."); return; }
-    try{ stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true}); }
+    try{ stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:!!comSom}); }
     catch(e2){ toast("Não consegui capturar a tela neste navegador."); return; }
   }
+  if(!comSom) stream.getAudioTracks().forEach(t=>{ t.stop(); stream.removeTrack(t); }); /* sem som = sem retorno, garantido */
   streamTela=stream; ultimoIdTela=stream.id; eu.telaOn=true;
-  /* eco: o cancelamento do mic não cobre o áudio da tela (getDisplayMedia);
-     se a tela vem com som e o mic tá aberto, o mic capta a caixa e duplica.
-     Muta automático, avisando; desmutar manual continua liberado. */
+  /* retorno/eco: tela inteira com som captura a voz dos amigos saindo no
+     teu PC e devolve pra call; e o mic pode captar a caixa. Muta o mic
+     automático, avisando; desmutar manual continua liberado. */
   const telaComSom=stream.getAudioTracks().length>0;
+  telaComSomAtual=telaComSom;
   if(telaComSom&&eu.micOn){ micMuteAutoTela=true; desligarMic(); }
   else micMuteAutoTela=false;
+  aplicarMuteRecebido();
   const v=stream.getVideoTracks()[0];
   if(v){ v.contentHint=q.fps>=60?"motion":"detail"; v.addEventListener("ended",()=>pararTela()); }
   anunciarEstado();                       // avisa antes: os pares sabem qual stream é a tela
   for(const par of pares.values()) adicionarTelaAoPar(par);
   mostrarTileTelaLocal(); sincronizarUI();
-  if(!stream.getAudioTracks().length)
-    toast("Tela transmitindo, mas sem som. Pra ter som: para a transmissão, inicia de novo e marca “Compartilhar áudio” na janelinha (escolhendo a tela inteira ou uma aba).",7000);
-  else if(micMuteAutoTela) toast("Transmitindo sua tela com som. Mic mutado pra não dar eco — desmuta se precisar falar.",7000);
-  else toast("Transmitindo sua tela com som.");
+  if(!comSom)
+    toast("Transmitindo sua tela sem som — sem retorno. Teu mic continua aberto pra falar.");
+  else if(!telaComSom)
+    toast("Tela transmitindo, mas sem som. Pra ter som: para a transmissão, inicia de novo e marca “Compartilhar áudio” na janelinha, escolhendo a janela do jogo/vídeo (tela inteira devolve a voz da call em eco).",8000);
+  else if(callSilenciadaPorTransmissao())
+    toast("Transmitindo com som e a call silenciada pra ti, pra não dar retorno. O som dos amigos volta ao parar a transmissão.",8000);
+  else if(micMuteAutoTela)
+    toast("Transmitindo com som. Mic mutado pra não dar eco. Se der retorno, é a tela inteira capturando a voz da call: transmite a janela do jogo/vídeo, ou liga “Silenciar a call pra mim” nas configurações.",9000);
+  else
+    toast("Transmitindo sua tela com som. Se der retorno, transmite a janela do jogo/vídeo em vez da tela inteira.",8000);
 }
 function pararTela(){
   if(!eu.telaOn&&!streamTela) return;
@@ -1639,7 +1701,8 @@ function pararTela(){
     }
   }
   if(streamTela) streamTela.getTracks().forEach(t=>t.stop());
-  streamTela=null;
+  streamTela=null; telaComSomAtual=false;
+  aplicarMuteRecebido();                  // som dos amigos de volta (se tava silenciado anti-retorno)
   esconderTileTelaLocal(); sincronizarUI(); anunciarEstado();
   /* só restaura se o mute foi automático e a pessoa não mexeu no mic;
      quem já estava mutado antes continua mutado */
@@ -1651,7 +1714,7 @@ function pararTela(){
 function alternarSurdo(){
   eu.surdo=!eu.surdo;
   if(eu.surdo&&eu.micOn) desligarMic();
-  document.querySelectorAll("audio[data-remoto]").forEach(el=>{ el.muted=eu.surdo; });
+  aplicarMuteRecebido();
   sincronizarUI(); anunciarEstado();
   toast(eu.surdo?"Você está ensurdecido: não ouve ninguém e seu microfone desligou.":"Som de volta.");
 }
@@ -1871,7 +1934,11 @@ $("btnMicLobby").addEventListener("click",alternarMic);
 $("btnMicPainel").addEventListener("click",alternarMic);
 $("btnCam").addEventListener("click",alternarCam);
 $("btnCamLobby").addEventListener("click",alternarCam);
-$("btnTela").addEventListener("click",()=>eu.telaOn?pararTela():iniciarTela());
+$("btnTela").addEventListener("click",pedirTransmissao);
+$("btnTelaComSom").addEventListener("click",()=>iniciarTela(true));
+$("btnTelaSemSom").addEventListener("click",()=>iniciarTela(false));
+$("btnCancelarTela").addEventListener("click",fecharEscolhaTela);
+$("modalTela").addEventListener("click",e=>{ if(e.target===$("modalTela")) fecharEscolhaTela(); });
 $("btnVirarCam").addEventListener("click",virarCamera);
 $("btnVirarCamConfig").addEventListener("click",virarCamera);
 $("btnFone").addEventListener("click",alternarSurdo);
@@ -1960,6 +2027,15 @@ $("chkStats").addEventListener("change",e=>{
   for(const par of pares.values()){ par.qualidade.hidden=!prefs.stats; par.statsAnterior=null; }
   if(prefs.stats) atualizarStats();
 });
+$("chkSilenciarCallTela").addEventListener("change",e=>{
+  prefs.silenciarCallTela=e.target.checked;
+  aplicarMuteRecebido();
+  if(prefs.silenciarCallTela&&callSilenciadaPorTransmissao())
+    toast("Call silenciada pra ti enquanto transmite com som — retorno cortado. Volta ao parar a transmissão.",7000);
+  else if(prefs.silenciarCallTela)
+    toast("Ligado: ao transmitir com som, a call silencia pra ti pra não dar retorno.");
+  else toast("Desligado: tu ouve a call normalmente enquanto transmite.");
+});
 if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener)
   navigator.mediaDevices.addEventListener("devicechange",listarDispositivos);
 
@@ -1984,14 +2060,14 @@ $("grade").addEventListener("dblclick",e=>{
 
 /* atalhos de teclado */
 document.addEventListener("keydown",e=>{
-  if(e.key==="Escape"){ fecharConfig(); $("barraLateral").classList.remove("aberta"); return; }
+  if(e.key==="Escape"){ fecharConfig(); fecharEscolhaTela(); $("barraLateral").classList.remove("aberta"); return; }
   if(!eu.naCall||e.metaKey||e.ctrlKey||e.altKey) return;
   const alvo=e.target;
   if(alvo&&(/INPUT|SELECT|TEXTAREA/.test(alvo.tagName))) return;
   const k=e.key.toLowerCase();
   if(k==="m") alternarMic();
   else if(k==="v") alternarCam();
-  else if(k==="t") eu.telaOn?pararTela():iniciarTela();
+  else if(k==="t") pedirTransmissao();
 });
 window.addEventListener("beforeunload",()=>{ if(eu.naCall) enviar({tipo:"saiu"}); });
 
