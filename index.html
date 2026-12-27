@@ -222,6 +222,12 @@
   .controle.sair .bola{width:68px;border-radius:26px;background:var(--vermelho)}
   .controle.sair:hover .bola{filter:brightness(1.12)}
   .controle .bola svg{width:24px;height:24px}
+  .controle .bola{position:relative}
+  .controle .bola .selo{top:-2px;right:-2px}
+  .toast-chat{pointer-events:auto;cursor:pointer;background:rgba(43,41,61,.96);
+    border:1px solid rgba(167,139,250,.55);color:#fff;font-size:13px;padding:8px 14px;
+    max-width:min(420px,calc(100vw - 32px));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .toast-chat b{color:#c4b5fd}
 
   #banner{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:5;
     display:flex;align-items:center;gap:10px;background:#111214;color:var(--texto);
@@ -625,7 +631,7 @@
           <button class="controle" id="btnTela" aria-pressed="false"><span class="bola"><svg class="ic"><use href="#i-tela"/></svg></span><span>Transmitir tela</span></button>
           <button class="controle" id="btnPip" aria-pressed="false" title="Janelinha flutuante (Picture-in-Picture)"><span class="bola"><svg class="ic"><use href="#i-pip"/></svg></span><span>Janelinha</span></button>
           <button class="controle" id="btnFone" aria-pressed="false"><span class="bola"><svg class="ic"><use href="#i-fone"/></svg></span><span>Ensordecer</span></button>
-          <button class="controle" id="btnChat" aria-pressed="false"><span class="bola"><svg class="ic"><use href="#i-chat"/></svg></span><span>Chat</span></button>
+          <button class="controle" id="btnChat" aria-pressed="false"><span class="bola"><svg class="ic"><use href="#i-chat"/></svg><span class="selo" id="seloChatBarra" hidden>0</span></span><span>Chat</span></button>
           <button class="controle" id="btnConfig"><span class="bola"><svg class="ic"><use href="#i-config"/></svg></span><span>Configurações</span></button>
           <button class="controle sair" id="btnSair"><span class="bola"><svg class="ic cheio"><use href="#i-sair"/></svg></span><span>Sair da call</span></button>
         </div>
@@ -771,7 +777,7 @@
 const $ = (id) => document.getElementById(id);
 /* versão do site: trocar a cada publicação — aparece no diagnóstico e na
    presença, pra os dois lados conferirem que estão na mesma versão (Ctrl+F5) */
-const VERSAO = "18";
+const VERSAO = "19";
 $("versaoCantinho").textContent="v"+VERSAO;
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 
@@ -812,10 +818,21 @@ function corDe(texto){ let h=0; for(const c of String(texto)) h=(h*31+c.charCode
 function iniciais(nome){ const p=String(nome||"?").trim().split(/\s+/); return ((p[0]||"?")[0]+(p[1]?p[1][0]:"")).toUpperCase(); }
 function escapar(s){ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 
-function toast(texto, ms){
-  const el=document.createElement("div"); el.className="toast"; el.textContent=texto;
+function toast(texto, ms, classe, aoClicar){
+  const el=document.createElement("div"); el.className="toast"+(classe?" "+classe:"");
+  if(texto&&texto.html) el.innerHTML=texto.html; else el.textContent=texto;
+  if(aoClicar) el.addEventListener("click",()=>{ el.remove(); aoClicar(); });
   $("toasts").appendChild(el);
   setTimeout(()=>{ el.style.opacity="0"; setTimeout(()=>el.remove(),200); }, ms||3200);
+}
+/* v19: aviso mínimo de chat — quem mandou + começo da mensagem, some
+   sozinho, clicar abre o chat. Só com painel fechado ou aba escondida. */
+function avisarChat(nome,texto){
+  if(chatAberto&&!document.hidden) return;
+  naoLidas++; atualizarSeloChat();
+  const curto=String(texto||"").replace(/\s+/g," ").trim();
+  const trecho=curto.length>70?curto.slice(0,70)+"…":curto;
+  toast({html:"💬 <b>"+escapar(nome)+":</b> "+escapar(trecho)},4200,"toast-chat",()=>definirChat(true));
 }
 function banner(texto, comBotao){
   const b=$("banner");
@@ -1418,8 +1435,9 @@ function receberSinal(m){
     }
     case "chat":
       if(!pares.has(m.de)) return; /* só quem está na call manda no chat */
-      mostrarMensagem(nome,String(m.texto||"").slice(0,500),false);
-      if(!chatAberto){ naoLidas++; atualizarSeloChat(); }
+      const textoChat=String(m.texto||"").slice(0,500);
+      mostrarMensagem(nome,textoChat,false);
+      avisarChat(nome,textoChat);
       break;
     case "saiu":
       if(pares.has(m.de)){ toast(pares.get(m.de).nome+" saiu da call."); removerPar(m.de); }
@@ -1921,7 +1939,7 @@ function pedirTransmissao(){
 }
 async function iniciarTela(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){
-    toast("Este navegador não deixa transmitir a tela; câmera e voz funcionam. Pra transmitir, usa o Brave ou o Chrome no PC (ou um navegador de celular que suporte).",7000);
+    toast("Neste aparelho o navegador não deixa transmitir a tela (celular geralmente não suporta). Câmera e voz funcionam aqui; pra transmitir do celular usa o app Call dos amigos, e no PC o Brave/Chrome.",8000);
     return;
   }
   const q=QUALIDADES[prefs.qualidade].tela;
@@ -2029,8 +2047,10 @@ function mensagemSistema(texto){
   $("mensagens").appendChild(div); $("mensagens").scrollTop=$("mensagens").scrollHeight;
 }
 function atualizarSeloChat(){
-  const selo=$("seloChat");
-  selo.hidden=naoLidas===0; selo.textContent=naoLidas>9?"9+":naoLidas;
+  for(const id of ["seloChat","seloChatBarra"]){
+    const selo=$(id); if(!selo) continue;
+    selo.hidden=naoLidas===0; selo.textContent=naoLidas>9?"9+":naoLidas;
+  }
 }
 function definirChat(aberto){
   chatAberto=aberto;
