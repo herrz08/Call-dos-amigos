@@ -771,7 +771,7 @@
 const $ = (id) => document.getElementById(id);
 /* versão do site: trocar a cada publicação — aparece no diagnóstico e na
    presença, pra os dois lados conferirem que estão na mesma versão (Ctrl+F5) */
-const VERSAO = "17";
+const VERSAO = "18";
 $("versaoCantinho").textContent="v"+VERSAO;
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 
@@ -914,8 +914,24 @@ async function pegarMic(){
   return s.getAudioTracks()[0];
 }
 async function pegarCam(){
-  const s=await navigator.mediaDevices.getUserMedia({audio:false,video:restricoesCam()});
-  const t=s.getVideoTracks()[0]; t.contentHint="motion"; return t;
+  /* v18: se a restrição ideal/deviceId salvo falhar, tenta simples antes de
+     desistir — webcam comum não pode ficar sem funcionar por constraint */
+  const tentativas=[restricoesCam(),
+    {width:{ideal:640},height:{ideal:480},frameRate:{ideal:30}},
+    true];
+  let ultimoErro=null;
+  for(const video of tentativas){
+    try{
+      const s=await navigator.mediaDevices.getUserMedia({audio:false,video});
+      const t=s.getVideoTracks()[0];
+      if(t){ t.contentHint="motion"; t.enabled=true; return t; }
+    }catch(e){
+      ultimoErro=e;
+      if(e&&(e.name==="NotAllowedError"||e.name==="SecurityError")) throw e;
+      if(video!==true&&prefs.camId){ prefs.camId=""; const sel=$("selCam"); if(sel) sel.value=""; }
+    }
+  }
+  throw ultimoErro||new Error("sem-camera");
 }
 function erroMidia(e, oque){
   if(e && (e.name==="NotAllowedError"||e.name==="SecurityError"))
@@ -995,7 +1011,8 @@ function desligarMic(){
   sincronizarUI(); anunciarEstado();
 }
 async function ligarCam(){
-  if(trackCam){ eu.camOn=true; sincronizarUI(); anunciarEstado(); return true; }
+  if(trackCam&&trackCam.readyState==="live"){ trackCam.enabled=true; eu.camOn=true; atualizarPrevia(); sincronizarUI(); anunciarEstado(); return true; }
+  if(trackCam){ streamLocal.removeTrack(trackCam); trackCam=null; }
   try{ const t=await pegarCam(); eu.camOn=true; await definirCam(t); anunciarEstado(); listarDispositivos(); return true; }
   catch(e){ toast(erroMidia(e,"câmera")); eu.camOn=false; sincronizarUI(); return false; }
 }
@@ -1010,7 +1027,7 @@ function atualizarPrevia(){
   $("previewNome").textContent=nome;
   const av=$("previewAvatar"); av.textContent=iniciais(nome); av.style.background=corDe(nome+eu.id);
   const v=$("previewLobby");
-  if(trackCam && eu.camOn){ v.srcObject=new MediaStream([trackCam]); v.hidden=false; av.hidden=true; }
+  if(trackCam && eu.camOn){ v.srcObject=new MediaStream([trackCam]); v.hidden=false; av.hidden=true; tocarVideo(v); }
   else { v.srcObject=null; v.hidden=true; av.hidden=false; }
   const vc=$("previewConfig");
   if(!$("modalConfig").hidden && trackCam && eu.camOn){ vc.srcObject=new MediaStream([trackCam]); vc.hidden=false; }
@@ -1162,12 +1179,18 @@ function etiquetaHTML(nome, estado, sufixo){
   if(estado && estado.telando) h+='<span class="selo-estado telando-selo">telando</span>';
   return h;
 }
+function tocarVideo(el){
+  if(!el||!el.srcObject) return;
+  el.muted=true; el.autoplay=true; el.playsInline=true;
+  const p=el.play&&el.play(); if(p&&p.catch) p.catch(()=>{});
+}
 function atualizarTileLocal(){
   if(!tileLocal) return;
   const mostrarCam=!!(trackCam&&eu.camOn);
   tileLocal.video.hidden=!mostrarCam; tileLocal.av.hidden=mostrarCam;
   if(mostrarCam && tileLocal.video.srcObject?.getVideoTracks()[0]!==trackCam)
     tileLocal.video.srcObject=new MediaStream([trackCam]);
+  if(mostrarCam) tocarVideo(tileLocal.video);
   if(!mostrarCam) tileLocal.video.srcObject=null;
   tileLocal.etiqueta.innerHTML=etiquetaHTML(eu.nome,{mic:eu.micOn,tela:eu.telaOn,telando:eu.telando},"(você)");
 }
@@ -1177,7 +1200,7 @@ function mostrarTileTelaLocal(){
   tileTelaLocal=criarTile(eu.nome,eu.id+"-tela");
   tileTelaLocal.tile.classList.add("palco","tela");
   tileTelaLocal.av.hidden=true; tileTelaLocal.video.hidden=false;
-  tileTelaLocal.video.srcObject=streamTela;
+  tileTelaLocal.video.srcObject=streamTela; tocarVideo(tileTelaLocal.video);
   tileTelaLocal.etiqueta.innerHTML=etiquetaHTML("Sua tela",{mic:true,tela:true},"");
   $("grade").prepend(tileTelaLocal.tile);
 }
@@ -1539,7 +1562,9 @@ function preferirCodec(transceiver){
   try{
     const caps=RTCRtpSender.getCapabilities && RTCRtpSender.getCapabilities("video");
     if(!caps || !transceiver.setCodecPreferences) return;
-    const ordem=["video/H264","video/VP9","video/VP8","video/AV1"];
+    /* v18: VP8 primeiro — H264 negociado pode chegar preto (encoder de hardware
+     do Brave/webcam/tela); VP8 é o codec de vídeo mais compatível do WebRTC */
+    const ordem=["video/VP8","video/VP9","video/H264","video/AV1"];
     const ordenados=[...caps.codecs].sort((a,b)=>{
       const ia=ordem.indexOf(a.mimeType), ib=ordem.indexOf(b.mimeType);
       return (ia<0?99:ia)-(ib<0?99:ib);
@@ -1644,7 +1669,7 @@ function criarPar(id,nome){
         par.tracks=par.tracks.filter(t=>t.track!==ev.track); reorganizarTracks(par);
       });
       ev.track.addEventListener("mute",()=>atualizarPar(par));
-      ev.track.addEventListener("unmute",()=>atualizarPar(par));
+      ev.track.addEventListener("unmute",()=>{ reorganizarTracks(par); });
     }
     reorganizarTracks(par);
   };
@@ -1783,6 +1808,7 @@ function reorganizarTracks(par){
   if((vCam?vCam.track:null)!==par.trackCamAtual){
     par.trackCamAtual=vCam?vCam.track:null;
     par.video.srcObject=par.trackCamAtual?new MediaStream([par.trackCamAtual]):null;
+    tocarVideo(par.video);
   }
   if((aMic?aMic.track:null)!==par.trackMicAtual){
     par.trackMicAtual=aMic?aMic.track:null; par.analisador=null;
@@ -1805,12 +1831,14 @@ function reorganizarTracks(par){
         $("grade").prepend(par.tileTela.tile);
         toast(par.nome+" começou a transmitir a tela.");
       }
-      par.tileTela.video.srcObject=new MediaStream([trackTela]);
+      par.tileTela.video.srcObject=new MediaStream([trackTela]); tocarVideo(par.tileTela.video);
       par.tileTela.etiqueta.innerHTML=etiquetaHTML("Tela de "+par.nome,{mic:true,tela:true},"");
     } else if(par.tileTela){
       par.tileTela.tile.remove(); par.tileTela=null;
     }
   }
+  tocarVideo(par.video);
+  if(par.tileTela) tocarVideo(par.tileTela.video);
   atualizarPar(par);
   atualizarTelando();
 }
@@ -1882,7 +1910,7 @@ function adicionarTelaAoPar(par){
   if(v&&!par.senderTelaVideo){
     par.senderTelaVideo=par.pc.addTrack(v,streamTela);
     const tr=par.pc.getTransceivers().find(t=>t.sender===par.senderTelaVideo);
-    if(tr) preferirCodec(tr);
+    if(tr){ tr.direction="sendrecv"; preferirCodec(tr); }
   }
   if(a&&!par.senderTelaAudio) par.senderTelaAudio=par.pc.addTrack(a,streamTela);
   aplicarLimitesPar(par);
@@ -1923,7 +1951,9 @@ async function iniciarTela(){
     }
   }
   const v=stream.getVideoTracks()[0];
+  if(v) v.enabled=true;
   const faixaAudio=stream.getAudioTracks()[0]||null;
+  if(faixaAudio) faixaAudio.enabled=true;
   streamTelaOriginal=stream;
   streamTela=stream;
   if(faixaAudio&&v){
