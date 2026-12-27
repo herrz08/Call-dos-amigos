@@ -656,7 +656,7 @@
         <h2 id="tituloConfig">Configurações</h2>
         <p>Voz, vídeo e conexão do teu jeito</p>
       </div>
-      <span class="chip-versao-config">v16</span>
+      <span class="chip-versao-config">v17</span>
       <button class="btn-topo" id="btnFecharConfig" title="Fechar" aria-label="Fechar configurações"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div class="corpo-config">
@@ -771,7 +771,7 @@
 const $ = (id) => document.getElementById(id);
 /* versão do site: trocar a cada publicação — aparece no diagnóstico e na
    presença, pra os dois lados conferirem que estão na mesma versão (Ctrl+F5) */
-const VERSAO = "16";
+const VERSAO = "17";
 $("versaoCantinho").textContent="v"+VERSAO;
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 
@@ -1228,7 +1228,16 @@ const BROKERS=[
   "wss://test.mosquitto.org:8081/mqtt",
 ];
 function estadoAtual(){
-  return {mic:eu.micOn,cam:eu.camOn,tela:eu.telaOn,telaStreamId:ultimoIdTela,surdo:eu.surdo,telando:eu.telando};
+  /* v17: anunciar o stream que vai pros pares (streamTela, já com o ganho de
+     80% no som), nunca a captura bruta. Com som, streamTela é um MediaStream
+     NOVO (id diferente do getDisplayMedia); anunciar o id bruto fazia os
+     pares não reconhecerem a tela e esconderem a transmissão com som. */
+  const vTela=eu.telaOn&&streamTela?streamTela.getVideoTracks()[0]:null;
+  const aTela=eu.telaOn&&streamTela?streamTela.getAudioTracks()[0]:null;
+  return {mic:eu.micOn,cam:eu.camOn,tela:eu.telaOn,
+    telaStreamId:eu.telaOn&&streamTela?streamTela.id:ultimoIdTela,
+    telaVideoId:vTela?vTela.id:null,telaAudioId:aTela?aTela.id:null,
+    surdo:eu.surdo,telando:eu.telando};
 }
 function ordemDeBrokers(codigo){
   /* mesma sala = mesmo broker primeiro pros dois lados (hash do código):
@@ -1566,7 +1575,7 @@ function criarPar(id,nome){
   const pc=new RTCPeerConnection(configIce);
   const par={
     id,nome,pc,polite:eu.id<id,makingOffer:false,ignoreOffer:false,candidatosPendentes:[],
-    estado:{mic:true,cam:false,tela:false,telaStreamId:null,telando:null},
+    estado:{mic:true,cam:false,tela:false,telaStreamId:null,telaVideoId:null,telaAudioId:null,telando:null},
     ultimoSinal:Date.now(),ultimoRestart:0,
     tracks:[],senderMic:null,senderCam:null,senderTelaVideo:null,senderTelaAudio:null,
     trackMicAtual:null,trackCamAtual:null,trackTelaAtual:null,trackAudioTelaAtual:null,
@@ -1753,11 +1762,23 @@ function reorganizarTracks(par){
   const idTela=par.estado.telaStreamId;
   const videos=par.tracks.filter(t=>t.track.kind==="video"&&t.track.readyState==="live");
   const audios=par.tracks.filter(t=>t.track.kind==="audio"&&t.track.readyState==="live");
-  /* transmissão parada: a track da tela some do palco e nunca vira "câmera" */
-  const vTela=par.estado.tela?videos.find(t=>idTela&&t.streamId===idTela)||null:null;
-  const vCam=videos.find(t=>t!==vTela&&!(idTela&&t.streamId===idTela))||null;
-  const aTela=par.estado.tela?audios.find(t=>idTela&&t.streamId===idTela)||null:null;
-  const aMic=audios.find(t=>t!==aTela&&!(idTela&&t.streamId===idTela))||null;
+  /* v17: tela reconhecida pelo id do stream OU pelo id da faixa (o SDP leva
+     os dois). Antes só o stream contava — e com som o id anunciado era o da
+     captura bruta, diferente do stream enviado: a tela caía como "câmera"
+     com a câmera desligada e sumia pros outros. Sem som casava e aparecia. */
+  const ehTela=(t,idFaixa)=>!!((idTela&&t.streamId===idTela)||(idFaixa&&t.track.id===idFaixa));
+  let vTela=par.estado.tela?videos.find(t=>ehTela(t,par.estado.telaVideoId))||null:null;
+  if(par.estado.tela&&!vTela){
+    /* reserva (cliente antigo/app sem os ids): transmitindo, a faixa de vídeo
+       que não é a câmera é a tela — câmera desligada: o vídeo vivo é a tela;
+       câmera ligada: a tela é a última (a m-line dela nasce depois da câmera) */
+    const vivos=videos.filter(t=>!t.track.muted);
+    if(vivos.length&&(!par.estado.cam||videos.length>1)) vTela=vivos[vivos.length-1];
+  }
+  const vCam=videos.find(t=>t!==vTela&&!ehTela(t,par.estado.telaVideoId))||null;
+  let aTela=par.estado.tela?audios.find(t=>ehTela(t,par.estado.telaAudioId))||null:null;
+  if(par.estado.tela&&!aTela&&audios.length>1) aTela=audios[audios.length-1]; /* mic é a 1ª, som da tela a última */
+  const aMic=audios.find(t=>t!==aTela&&!ehTela(t,par.estado.telaAudioId))||null;
 
   if((vCam?vCam.track:null)!==par.trackCamAtual){
     par.trackCamAtual=vCam?vCam.track:null;
@@ -1922,7 +1943,7 @@ async function iniciarTela(){
       }catch(e){ fonteTela=null; ganhoTela=null; streamTela=stream; }
     }
   }
-  ultimoIdTela=stream.id; eu.telaOn=true;
+  ultimoIdTela=streamTela.id; eu.telaOn=true; /* id do stream ENVIADO (com ganho), não o da captura bruta */
   aplicarMuteRecebido();   /* garante voz dos amigos em volume 1 e tocando */
   if(v){ v.contentHint=q.fps>=60?"motion":"detail"; v.addEventListener("ended",()=>pararTela()); }
   if(faixaAudio){
@@ -1946,7 +1967,7 @@ function pararTela(){
   }
   if(streamTela) streamTela.getTracks().forEach(t=>t.stop());
   if(streamTelaOriginal) streamTelaOriginal.getTracks().forEach(t=>t.stop());
-  streamTela=null; streamTelaOriginal=null;
+  streamTela=null; streamTelaOriginal=null; ultimoIdTela=null;
   if(fonteTela){ try{ fonteTela.disconnect(); }catch(e){} fonteTela=null; }
   if(ganhoTela){ try{ ganhoTela.disconnect(); }catch(e){} ganhoTela=null; }
   aplicarMuteRecebido();
