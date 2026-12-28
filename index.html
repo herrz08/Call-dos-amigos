@@ -499,6 +499,42 @@
     .cab-secao-config p{display:none}
   }
   @media (prefers-reduced-motion:reduce){.corpo-config .btn-secundario{transition:none}}
+  /* ---------- cartão do app Android (v20): transmitir do celular ---------- */
+  #modalApp{position:fixed;inset:0;z-index:25;background:rgba(12,11,20,.72);backdrop-filter:blur(5px);
+    display:grid;place-items:center;padding:14px}
+  .cartao-app{position:relative;width:min(430px,100%);max-height:calc(100dvh - 28px);overflow-y:auto;
+    background:radial-gradient(420px 200px at 100% -8%,rgba(236,72,153,.20),transparent 62%),linear-gradient(165deg,#37354e,#262438);
+    border:1px solid rgba(196,181,253,.30);border-radius:20px;box-shadow:0 22px 56px rgba(0,0,0,.55);padding:22px 20px 18px}
+  .cartao-app h2{margin:10px 34px 8px 0;font-size:20px;line-height:1.2;color:var(--titulo)}
+  .cartao-app p{margin:0;color:#c9c3dc;font-size:14px;line-height:1.55}
+  .icone-app{display:grid;place-items:center;width:46px;height:46px;border-radius:15px;color:#fff;
+    background:linear-gradient(145deg,var(--roxo),var(--rosa));box-shadow:0 8px 20px rgba(124,92,255,.38)}
+  .icone-app svg{width:24px;height:24px}
+  .fechar-app{position:absolute;top:12px;right:12px;width:38px;height:38px;border-radius:12px;
+    background:rgba(24,23,34,.55);border:1px solid rgba(196,181,253,.18)}
+  .fechar-app:hover{background:rgba(242,63,67,.85);color:#fff}
+  .sala-app{display:flex;align-items:center;gap:10px;margin:16px 0 14px;padding:10px 12px;
+    background:rgba(24,23,34,.65);border:1px solid var(--borda);border-radius:14px}
+  .sala-app span{color:var(--mutado);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+  .sala-app b{flex:1;color:#fff;font-size:19px;letter-spacing:.14em;overflow-wrap:anywhere}
+  #btnCopiarCodigoApp{flex:none;display:flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;
+    border-radius:10px;font-weight:700;color:#ede9fe;background:rgba(124,92,255,.28);border:1px solid rgba(196,181,253,.35)}
+  #btnCopiarCodigoApp svg{width:16px;height:16px}
+  #btnBaixarApp{width:100%;min-height:52px;border-radius:13px;color:#fff;font-size:16px;font-weight:800;
+    background:linear-gradient(135deg,var(--roxo),var(--roxo2));box-shadow:0 8px 22px rgba(124,92,255,.40)}
+  #btnBaixarApp:hover{filter:brightness(1.12)} #btnBaixarApp:active{transform:scale(.98)}
+  #btnBaixarApp:disabled{opacity:.65;cursor:wait}
+  #statusApp{margin-top:10px;font-size:13px;color:var(--texto2)}
+  #statusApp:empty{margin-top:0}
+  #btnAbrirApp{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;margin-top:10px;
+    border-radius:12px;font-weight:700;color:#ede9fe;text-decoration:none;
+    background:rgba(124,92,255,.18);border:1px solid rgba(196,181,253,.35)}
+  #btnAbrirApp:hover{background:rgba(124,92,255,.34);color:#fff}
+  #btnFecharApp{width:100%;min-height:46px;margin-top:6px;border-radius:12px;color:var(--mutado);font-weight:700}
+  #btnFecharApp:hover{color:#fff;background:rgba(124,92,255,.16)}
+  #btnAppLobby{width:100%;margin-top:14px;min-height:46px;border-radius:11px;font-weight:700;color:#ede9fe;
+    background:rgba(124,92,255,.20);border:1px solid rgba(196,181,253,.38)}
+  #btnAppLobby:hover{background:rgba(124,92,255,.38);color:#fff}
 </style>
 </head>
 <body>
@@ -615,7 +651,8 @@
         <button id="btnCopiarLinkLobby" type="button"><svg class="ic"><use href="#i-copiar"/></svg>Copiar código da sala</button>
         <button id="btnEntrar"><svg class="ic cheio"><use href="#i-entrar"/></svg><span>Entrar na call</span></button>
         <p id="erroLobby" role="alert"></p>
-        <p class="dica-lobby">Funciona melhor com <b>até 6 pessoas</b>. Transmitir a tela direto pelo seletor do navegador, com som e mic aberto sem retorno, funciona no <b>PC (Brave/Chrome)</b>; no celular dá pra entrar, falar, ligar a câmera e assistir. No celular, instala na tela inicial (Configurações → Celular e segundo plano) e usa a <b>janelinha</b> pra trocar de app sem a call morrer — site não segura o mic em segundo plano igual app nativo.</p>
+        <p class="dica-lobby">Funciona melhor com <b>até 6 pessoas</b>. Transmitir a tela direto pelo seletor do navegador, com som e mic aberto sem retorno, funciona no <b>PC (Brave/Chrome)</b>; no celular dá pra entrar, falar, ligar a câmera e assistir — pra <b>transmitir do celular</b>, é pelo <b>app Android</b> (na call, o botão Transmitir tela mostra o caminho pra baixar e entrar na mesma sala). No celular, instala na tela inicial (Configurações → Celular e segundo plano) e usa a <b>janelinha</b> pra trocar de app sem a call morrer — site não segura o mic em segundo plano igual app nativo.</p>
+        <button id="btnAppLobby" type="button" hidden>Transmitir do celular? Baixar o app Android</button>
       </div>
     </section>
 
@@ -662,7 +699,7 @@
         <h2 id="tituloConfig">Configurações</h2>
         <p>Voz, vídeo e conexão do teu jeito</p>
       </div>
-      <span class="chip-versao-config">v17</span>
+      <span class="chip-versao-config" id="chipVersaoConfig">v20</span>
       <button class="btn-topo" id="btnFecharConfig" title="Fechar" aria-label="Fechar configurações"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div class="corpo-config">
@@ -712,7 +749,7 @@
       <div class="linha-config linha-acoes-config">
         <button class="btn-secundario" id="btnVirarCamConfig" type="button">Virar câmera (frente/trás)</button>
       </div>
-      <p class="ajuda">No celular a câmera funciona normal, frente e trás. Transmitir a tela depende do navegador: se ele não deixar, o botão avisa aqui dentro e voz/câmera seguem funcionando.</p>
+      <p class="ajuda">No celular a câmera funciona normal, frente e trás. Transmitir a tela depende do navegador: se ele não deixar (celular), o botão Transmitir tela abre o caminho pra baixar o app Android e entrar na mesma sala; voz/câmera seguem funcionando aqui.</p>
 
       </section>
 
@@ -763,6 +800,22 @@
 </div>
 
 
+<!-- transmitir do celular: caminho pro app Android (v20) -->
+<div id="modalApp" hidden role="dialog" aria-modal="true" aria-labelledby="tituloApp">
+  <div class="cartao-app">
+    <button class="btn-topo fechar-app" id="btnFecharAppX" title="Fechar" aria-label="Fechar e continuar na call"><svg class="ic"><use href="#i-x"/></svg></button>
+    <span class="icone-app" aria-hidden="true"><svg class="ic"><use href="#i-celular"/></svg></span>
+    <h2 id="tituloApp">Transmitir do celular é pelo app</h2>
+    <p id="textoApp"></p>
+    <div class="sala-app"><span>Tua sala</span><b id="codigoApp">—</b>
+      <button id="btnCopiarCodigoApp" type="button"><svg class="ic"><use href="#i-copiar"/></svg>Copiar código</button></div>
+    <button id="btnBaixarApp" type="button">Baixar app Android</button>
+    <p id="statusApp" role="status" aria-live="polite"></p>
+    <a id="btnAbrirApp" href="#">Já tenho o app — abrir nesta sala</a>
+    <button id="btnFecharApp" type="button">Continuar aqui (voz e câmera)</button>
+  </div>
+</div>
+
 <div id="versaoCantinho" aria-hidden="true"></div>
 <div id="toasts" aria-live="polite"></div>
 
@@ -777,8 +830,9 @@
 const $ = (id) => document.getElementById(id);
 /* versão do site: trocar a cada publicação — aparece no diagnóstico e na
    presença, pra os dois lados conferirem que estão na mesma versão (Ctrl+F5) */
-const VERSAO = "19";
+const VERSAO = "20";
 $("versaoCantinho").textContent="v"+VERSAO;
+$("chipVersaoConfig").textContent="v"+VERSAO;
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 
 /* ---------- estado ---------- */
@@ -1933,13 +1987,98 @@ function adicionarTelaAoPar(par){
   if(a&&!par.senderTelaAudio) par.senderTelaAudio=par.pc.addTrack(a,streamTela);
   aplicarLimitesPar(par);
 }
+/* ---------- sem getDisplayMedia (celular): caminho pro app Android ----------
+   Não há .apk direto publicado: android-version.json lista o APK em partes
+   base64 (é assim que o próprio app se atualiza). O botão baixa as partes,
+   monta o .apk aqui no navegador e entrega o arquivo pra instalar — sem
+   link inventado. A sala fica visível/copiável pra entrar na mesma sala. */
+const URL_ANDROID_JSON="https://herrz08.github.io/Call-dos-amigos/android-version.json";
+const PREFIXO_PARTES_APP="https://herrz08.github.io/Call-dos-amigos/";
+let baixandoApp=false;
+function ehAndroid(){ return /Android/i.test(navigator.userAgent||""); }
+function codigoSalaAtual(){
+  const c=eu.sala||extrairCodigo($("inputSala").value);
+  return c&&c.length>=4?c:"";
+}
+function linkAbrirApp(codigo){
+  const volta="https://herrz08.github.io/Call-dos-amigos/#sala="+codigo;
+  return "intent://herrz08.github.io/Call-dos-amigos/?sala="+codigo
+    +"#Intent;scheme=https;package=com.hugo.calldosamigos;S.browser_fallback_url="
+    +encodeURIComponent(volta)+";end";
+}
+function abrirCartaoApp(){
+  const codigo=codigoSalaAtual();
+  $("codigoApp").textContent=codigo||"—";
+  const android=ehAndroid();
+  $("btnBaixarApp").hidden=!android;
+  $("btnAbrirApp").hidden=!android||!codigo;
+  if(codigo) $("btnAbrirApp").href=linkAbrirApp(codigo);
+  $("textoApp").textContent=android
+    ? "O navegador do celular não deixa o site capturar a tela — voz e câmera seguem funcionando aqui. Pra transmitir do celular, usa o app Android: baixa, instala e entra com o código abaixo, na mesma sala. Quando entrar pelo app, sai daqui pra não ficar duplicado."
+    : "Este navegador não deixa o site capturar a tela — voz e câmera seguem funcionando aqui. Transmitir a tela funciona no PC (Brave/Chrome) e no app Android; neste aparelho não tem app pra baixar.";
+  if(!baixandoApp) $("statusApp").textContent="";
+  $("modalApp").hidden=false;
+  (android?$("btnBaixarApp"):$("btnFecharApp")).focus();
+}
+function fecharCartaoApp(){ $("modalApp").hidden=true; }
+function b64ParaBytes(b64){
+  const limpo=String(b64||"").replace(/\s/g,"");
+  if(!limpo) throw new Error("vazio");
+  const partes=[]; const PASSO=1<<20; /* múltiplo de 4: cada fatia decodifica sozinha */
+  for(let i=0;i<limpo.length;i+=PASSO){
+    const bin=atob(limpo.slice(i,i+PASSO));
+    const bytes=new Uint8Array(bin.length);
+    for(let k=0;k<bin.length;k++) bytes[k]=bin.charCodeAt(k);
+    partes.push(bytes);
+  }
+  const tudo=new Uint8Array(partes.reduce((s,p)=>s+p.length,0)); let pos=0;
+  for(const p of partes){ tudo.set(p,pos); pos+=p.length; }
+  return tudo;
+}
+async function baixarAppAndroid(){
+  if(baixandoApp) return;
+  baixandoApp=true;
+  const btn=$("btnBaixarApp"), status=$("statusApp");
+  btn.disabled=true; btn.textContent="Baixando o app…";
+  try{
+    status.textContent="Procurando a versão atual do app…";
+    const r=await fetch(URL_ANDROID_JSON+"?t="+Date.now(),{cache:"no-store"});
+    if(!r.ok) throw new Error("json "+r.status);
+    const j=await r.json();
+    const urls=(Array.isArray(j.partes)&&j.partes.length?j.partes:[j.url])
+      .filter(u=>typeof u==="string"&&u.startsWith(PREFIXO_PARTES_APP));
+    if(!urls.length) throw new Error("sem partes");
+    let junto="";
+    for(let i=0;i<urls.length;i++){
+      status.textContent="Baixando o app… parte "+(i+1)+" de "+urls.length;
+      const rp=await fetch(urls[i],{cache:"no-store"});
+      if(!rp.ok) throw new Error("parte "+rp.status);
+      junto+=await rp.text();
+    }
+    status.textContent="Montando o arquivo do app…";
+    const bytes=b64ParaBytes(junto);
+    if(bytes.length<100000||bytes[0]!==0x50||bytes[1]!==0x4b) throw new Error("arquivo inválido");
+    const url=URL.createObjectURL(new Blob([bytes],{type:"application/vnd.android.package-archive"}));
+    const a=document.createElement("a");
+    a.href=url; a.download="call-dos-amigos.apk";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    status.textContent="Pronto: abre o arquivo call-dos-amigos.apk que acabou de baixar e instala. O Android pode pedir pra permitir instalar deste navegador — permite só pra ele. Depois abre o app e entra com o código "+(codigoSalaAtual()||"da sala")+".";
+    btn.textContent="Baixar app Android de novo";
+  }catch(e){
+    status.textContent="Não consegui baixar o app agora (confere a internet e tenta de novo). Voz e câmera seguem aqui na call; o código da sala tá logo acima pra usar no app ou no PC.";
+    btn.textContent="Tentar baixar de novo";
+  }finally{
+    baixandoApp=false; btn.disabled=false;
+  }
+}
 function pedirTransmissao(){
   if(eu.telaOn){ pararTela(); return; }
   iniciarTela();   /* direto pro seletor normal do navegador, sem cartão nosso */
 }
 async function iniciarTela(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){
-    toast("Neste aparelho o navegador não deixa transmitir a tela (celular geralmente não suporta). Câmera e voz funcionam aqui; pra transmitir do celular usa o app Call dos amigos, e no PC o Brave/Chrome.",8000);
+    abrirCartaoApp(); /* celular: cartão com baixar/abrir o app na mesma sala */
     return;
   }
   const q=QUALIDADES[prefs.qualidade].tela;
@@ -2357,6 +2496,13 @@ $("btnMicPainel").addEventListener("click",alternarMic);
 $("btnCam").addEventListener("click",alternarCam);
 $("btnCamLobby").addEventListener("click",alternarCam);
 $("btnTela").addEventListener("click",pedirTransmissao);
+$("btnBaixarApp").addEventListener("click",baixarAppAndroid);
+$("btnFecharApp").addEventListener("click",fecharCartaoApp);
+$("btnFecharAppX").addEventListener("click",fecharCartaoApp);
+$("btnCopiarCodigoApp").addEventListener("click",copiarLinkSala);
+$("btnAppLobby").addEventListener("click",abrirCartaoApp);
+$("modalApp").addEventListener("click",e=>{ if(e.target===$("modalApp")) fecharCartaoApp(); });
+document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&!$("modalApp").hidden) fecharCartaoApp(); });
 $("btnVirarCam").addEventListener("click",virarCamera);
 $("btnVirarCamConfig").addEventListener("click",virarCamera);
 $("btnPip").addEventListener("click",alternarJanelinha);
@@ -2536,6 +2682,8 @@ setTimeout(verificarAtualizacaoSite,4000);
   $("inputSala").value=convite||gerarCodigo();
   mostrarConvite(convite);
   if(convite) $("inputNome").focus();
+  if((!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia)&&ehAndroid())
+    $("btnAppLobby").hidden=false;
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)
     $("erroLobby").textContent="Este navegador não suporta chamada de vídeo. Abre no Brave/Chrome atualizado.";
   listarDispositivos();
