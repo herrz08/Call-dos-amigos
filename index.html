@@ -699,7 +699,7 @@
         <h2 id="tituloConfig">Configurações</h2>
         <p>Voz, vídeo e conexão do teu jeito</p>
       </div>
-      <span class="chip-versao-config" id="chipVersaoConfig">v20</span>
+      <span class="chip-versao-config" id="chipVersaoConfig">v21</span>
       <button class="btn-topo" id="btnFecharConfig" title="Fechar" aria-label="Fechar configurações"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div class="corpo-config">
@@ -774,7 +774,7 @@
       <select id="selQualidade">
         <option value="economica">Econômica — câmera 360p, tela 720p (menos internet)</option>
         <option value="normal" selected>Normal — câmera 720p, tela 1080p 30fps (recomendado)</option>
-        <option value="alta">Alta — câmera 720p caprichada, tela 1080p 60fps (mais internet)</option>
+        <option value="alta">Alta — câmera 1080p, tela 1080p 60fps (mais internet)</option>
       </select>
       <p class="ajuda">A qualidade se ajusta sozinha se a internet apertar, pra call não cair. Voz sempre leve, com cancelamento de eco.</p>
 
@@ -830,7 +830,7 @@
 const $ = (id) => document.getElementById(id);
 /* versão do site: trocar a cada publicação — aparece no diagnóstico e na
    presença, pra os dois lados conferirem que estão na mesma versão (Ctrl+F5) */
-const VERSAO = "20";
+const VERSAO = "21";
 $("versaoCantinho").textContent="v"+VERSAO;
 $("chipVersaoConfig").textContent="v"+VERSAO;
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
@@ -842,10 +842,13 @@ const eu = {
   micOn: true, camOn: false, telaOn: false, surdo: false, telando: null, entrouEm: 0,
 };
 const prefs = { micId:"", camId:"", saidaId:"", qualidade:"normal", eco:true, ruido:true, ganho:true, volMic:100, facing:"user", stats:false, telaAcesa:(window.matchMedia&&matchMedia("(pointer:coarse)").matches)||/Android|iPhone|iPad/i.test(navigator.userAgent) };
+/* v21: tetos maiores — quem manda no bitrate real é o adaptativo
+   (ajustarQualidadeAdaptativa), que sobe até 1,5× o teto se a rede
+   aguentar e desce rápido se perder pacote/atrasar. Econômica não sobe. */
 const QUALIDADES = {
-  economica:{ cam:{w:640,h:360,fps:24,bps:450000},  tela:{w:1280,h:720,fps:30,bps:1400000} },
-  normal:   { cam:{w:1280,h:720,fps:30,bps:1100000}, tela:{w:1920,h:1080,fps:30,bps:2600000} },
-  alta:     { cam:{w:1280,h:720,fps:30,bps:1800000}, tela:{w:1920,h:1080,fps:60,bps:4500000} },
+  economica:{ cam:{w:640,h:360,fps:24,bps:600000},   tela:{w:1280,h:720,fps:30,bps:1800000},  boost:1 },
+  normal:   { cam:{w:1280,h:720,fps:30,bps:1800000}, tela:{w:1920,h:1080,fps:30,bps:4500000}, boost:1.5 },
+  alta:     { cam:{w:1920,h:1080,fps:30,bps:3500000},tela:{w:1920,h:1080,fps:60,bps:8000000}, boost:1.5 },
 };
 const MAX_PESSOAS = 8;
 
@@ -863,8 +866,13 @@ let promptInstalar = null;               // beforeinstallprompt (PWA)
 
 /* rede */
 let cliente = null, topico = "", brokerAtual = -1, reconectando = false;
+/* v21: sinalização em TODOS os brokers ao mesmo tempo (ver conectarSinalizacao) */
+const clientesSinal = new Map();   // url -> {c, conectado, tentativas, timer}
+let geracaoSinal = 0;              // invalida reconexões de uma entrada antiga
+let contadorMsgSinal = 0;
+const msgsSinalVistas = new Set(); // dedupe: mesma msg chega por vários brokers
 const pares = new Map();                // id -> par
-let timerPing = null, timerLimpeza = null, timerFala = null, timerStats = null, timerWatchdog = null;
+let timerPing = null, timerLimpeza = null, timerFala = null, timerStats = null, timerWatchdog = null, timerAdaptativo = null;
 let naoLidas = 0, chatAberto = false;
 
 const CORES = ["#5865f2","#eb459e","#57f287","#fee75c","#ed4245","#9b59b6","#e67e22","#1abc9c","#3498db","#e91e63"];
@@ -1315,11 +1323,17 @@ function atualizarSozinho(){
 }
 
 /* ---------- sinalização (MQTT público, só apresenta vocês) ---------- */
+/* v21: +3 reservas no FIM da lista. A ordem dos 4 originais NÃO muda:
+   cliente v20 escolhe o broker por hash%4 e o v21 precisa estar
+   presente nesse broker também (ele está em todos — ver abaixo). */
 const BROKERS=[
   "wss://broker.emqx.io:8084/mqtt",
   "wss://mqtt.eclipseprojects.io:443/mqtt",
   "wss://broker.hivemq.com:8884/mqtt",
   "wss://test.mosquitto.org:8081/mqtt",
+  "wss://broker.connectmq.com:8084/mqtt",
+  "wss://broker-cn.emqx.io:8084/mqtt",
+  "wss://iot.coreflux.cloud:443/mqtt",
 ];
 function estadoAtual(){
   /* v17: anunciar o stream que vai pros pares (streamTela, já com o ganho de
@@ -1333,23 +1347,20 @@ function estadoAtual(){
     telaVideoId:vTela?vTela.id:null,telaAudioId:aTela?aTela.id:null,
     surdo:eu.surdo,telando:eu.telando};
 }
-function ordemDeBrokers(codigo){
-  /* mesma sala = mesmo broker primeiro pros dois lados (hash do código):
-     broker diferente não vira mais sala fantasma silenciosa */
-  let h=0; for(const c of String(codigo)) h=(h*31+c.charCodeAt(0))>>>0;
-  const inicio=h%BROKERS.length;
-  return BROKERS.map((_,i)=>BROKERS[(inicio+i)%BROKERS.length]);
-}
 function nomeBroker(url){
   try{ return new URL(url).hostname; }catch(e){ return url||"nenhum"; }
 }
 function enviar(obj){
-  if(cliente && cliente.connected){
-    /* oferta/resposta/candidatos não podem sumir: QoS 1 confirma a entrega no broker.
-       Presença/chat seguem leves em QoS 0. */
-    const critico=["descricao","candidato","ola","presente","reiniciar"].includes(obj.tipo);
-    cliente.publish(topico,JSON.stringify(Object.assign({de:eu.id,nome:eu.nome,versao:VERSAO},obj)),
-      {qos:critico?1:0,retain:false});
+  /* v21: publica em todos os brokers conectados. msgId permite ao outro
+     lado descartar as cópias (cliente antigo ignora o campo e só está
+     num broker, então não recebe duplicado). */
+  const critico=["descricao","candidato","ola","presente","reiniciar"].includes(obj.tipo);
+  const texto=JSON.stringify(Object.assign(
+    {de:eu.id,nome:eu.nome,versao:VERSAO,msgId:eu.id+"-"+(++contadorMsgSinal)},obj));
+  for(const reg of clientesSinal.values()){
+    if(reg.c&&reg.c.connected){
+      try{ reg.c.publish(topico,texto,{qos:critico?1:0,retain:false}); }catch(e){}
+    }
   }
 }
 function anunciarEstado(){ if(eu.naCall) enviar({tipo:"estado",dados:estadoAtual()}); }
@@ -1363,49 +1374,132 @@ function carregarScript(src){
 }
 async function conectarSinalizacao(){
   if(typeof mqtt==="undefined"){
-    /* CDN principal caiu/bloqueado: tenta o reserva antes de desistir */
-    try{ await carregarScript("https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"); }catch(e){}
+    /* CDN principal caiu/bloqueado: tenta os reservas antes de desistir */
+    for(const src of ["https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js",
+                      "https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.10.1/mqtt.min.js"]){
+      try{ await carregarScript(src); }catch(e){}
+      if(typeof mqtt!=="undefined") break;
+    }
   }
   return conectarSinalizacaoInner();
 }
+/* v21: conecta em TODOS os brokers ao mesmo tempo, em vez de escolher um.
+   Por quê: (1) se um broker cair/for bloqueado, os outros seguram a
+   sinalização; (2) ninguém cai em "sala fantasma" por ter escolhido um
+   broker diferente — inclusive cliente antigo (v20), que só está no
+   broker do hash dele: o v21 está lá também; (3) a mídia continua
+   direta entre os pares, broker só carrega a apresentação (leve).
+   Cópias da mesma mensagem são descartadas pelo msgId em receberSinal.
+   Reconexão manual por broker com backoff (1s→30s + jitter), pra sempre
+   enquanto estiver na call; banner só quando TODOS caem. */
 function conectarSinalizacaoInner(){
   return new Promise((resolve,reject)=>{
     if(typeof mqtt==="undefined"){ reject(new Error("sem-mqtt")); return; }
-    const ordem=ordemDeBrokers(eu.sala);
-    let tentativa=0;
-    const tentar=()=>{
-      if(tentativa>=ordem.length){ reject(new Error("sem-broker")); return; }
-      const url=ordem[tentativa++];
-      const c=mqtt.connect(url,{
-        clientId:"callamigos-"+eu.id+"-"+Math.random().toString(36).slice(2,8),
-        clean:true, connectTimeout:7000, reconnectPeriod:0, keepalive:30,
-      });
-      let resolvido=false;
-      const falhar=()=>{ if(resolvido) return; try{c.end(true);}catch(e){} tentar(); };
-      const prazo=setTimeout(falhar,8000);
-      c.on("connect",()=>{
-        clearTimeout(prazo);
-        cliente=c; brokerAtual=BROKERS.indexOf(url);
-        c.options.reconnectPeriod=3000;
-        c.subscribe(topico,{qos:1});
-        if(!resolvido){ resolvido=true; resolve(); }
-        else if(eu.naCall){ // reconectou: se reapresenta pra sala
-          reconectando=false; banner(null);
-          enviar({tipo:"ola",dados:estadoAtual()});
-          toast("Reconectado à sala.");
-        }
-      });
-      c.on("message",(t,payload)=>{ try{ receberSinal(JSON.parse(payload.toString())); }catch(e){} });
-      c.on("offline",()=>{ if(resolvido&&eu.naCall){ reconectando=true; banner("Conexão de sinalização caiu — tentando reconectar… A call continua se já estiver ligada."); } });
-      c.on("error",()=>{ if(!resolvido){ clearTimeout(prazo); falhar(); } });
-      c.on("close",()=>{ if(!resolvido){ clearTimeout(prazo); falhar(); } });
+    const geracao=++geracaoSinal;
+    let resolvido=false, falhasIniciais=0;
+    const prazoGeral=setTimeout(()=>{
+      if(!resolvido){ resolvido=true; reject(new Error("sem-broker")); }
+    },12000);
+    const algumConectado=()=>[...clientesSinal.values()].some(r=>r.conectado);
+    const atualizarBannerSinal=()=>{
+      if(geracao!==geracaoSinal||!eu.naCall) return;
+      if(algumConectado()){ if(reconectando){ reconectando=false; banner(null); } }
+      else{
+        reconectando=true;
+        banner("Conexão de sinalização caiu — tentando reconectar… A call continua se já estiver ligada.");
+      }
     };
-    tentar();
+    for(const url of BROKERS){
+      const reg={c:null,conectado:false,tentativas:0,timer:null};
+      clientesSinal.set(url,reg);
+      const tentar=()=>{
+        if(geracao!==geracaoSinal) return;
+        let c;
+        try{
+          c=mqtt.connect(url,{
+            clientId:"callamigos-"+eu.id+"-"+Math.random().toString(36).slice(2,8),
+            clean:true, connectTimeout:7000, reconnectPeriod:0, keepalive:20,
+          });
+        }catch(e){ agendar(); return; }
+        reg.c=c;
+        let caiu=false;
+        const prazo=setTimeout(()=>{ if(!reg.conectado) cair(); },8000);
+        const cair=()=>{
+          if(caiu) return; caiu=true;
+          clearTimeout(prazo);
+          const estavaConectado=reg.conectado;
+          reg.conectado=false;
+          try{ c.end(true); }catch(e){}
+          if(reg.c===c) reg.c=null;
+          if(cliente===c){
+            cliente=null; brokerAtual=-1;
+            for(const [u,r] of clientesSinal)
+              if(r.conectado&&r.c){ cliente=r.c; brokerAtual=BROKERS.indexOf(u); break; }
+          }
+          if(!resolvido&&!estavaConectado){
+            falhasIniciais++;
+            if(falhasIniciais>=BROKERS.length){
+              clearTimeout(prazoGeral); resolvido=true; reject(new Error("sem-broker"));
+              return;
+            }
+          }
+          atualizarBannerSinal();
+          agendar();
+        };
+        const agendar=()=>{
+          if(geracao!==geracaoSinal) return;
+          const espera=Math.min(30000,1000*Math.pow(2,reg.tentativas))+Math.random()*700;
+          reg.tentativas=Math.min(reg.tentativas+1,6);
+          reg.timer=setTimeout(tentar,espera);
+        };
+        c.on("connect",()=>{
+          if(geracao!==geracaoSinal){ try{ c.end(true); }catch(e){} return; }
+          clearTimeout(prazo);
+          reg.conectado=true; reg.tentativas=0;
+          if(!cliente){ cliente=c; brokerAtual=BROKERS.indexOf(url); }
+          c.subscribe(topico,{qos:1});
+          if(!resolvido){
+            resolvido=true; clearTimeout(prazoGeral); resolve();
+          }else if(eu.naCall){
+            /* (re)entrou num broker: se reapresenta — quem já estava
+               conectado ignora o duplicado pelo msgId/estado */
+            enviar({tipo:"ola",dados:estadoAtual()});
+          }
+          atualizarBannerSinal();
+          atualizarDiagnostico();
+        });
+        c.on("message",(t,payload)=>{ try{ receberSinal(JSON.parse(payload.toString())); }catch(e){} });
+        c.on("offline",cair);
+        c.on("error",()=>{ if(!reg.conectado) cair(); });
+        c.on("close",cair);
+      };
+      tentar();
+    }
   });
+}
+function encerrarSinalizacao(){
+  geracaoSinal++;                 // mata qualquer reconexão agendada
+  for(const reg of clientesSinal.values()){
+    if(reg.timer) clearTimeout(reg.timer);
+    if(reg.c){ try{ reg.c.end(true); }catch(e){} }
+  }
+  clientesSinal.clear();
+  cliente=null; brokerAtual=-1; reconectando=false;
+  msgsSinalVistas.clear();
 }
 
 function receberSinal(m){
   if(!m || m.de===eu.id || !eu.naCall) return;
+  /* v21: a mesma mensagem chega por vários brokers — processa uma vez.
+     Cliente antigo não manda msgId (e só publica num broker): sem dedupe. */
+  if(m.msgId){
+    if(msgsSinalVistas.has(m.msgId)) return;
+    msgsSinalVistas.add(m.msgId);
+    if(msgsSinalVistas.size>600){
+      const it=msgsSinalVistas.values();
+      for(let i=0;i<200;i++) msgsSinalVistas.delete(it.next().value);
+    }
+  }
   if(m.para && m.para!==eu.id) return;
   const parExistente=pares.get(m.de);
   if(parExistente){
@@ -1529,10 +1623,13 @@ const TURN_PROPRIO={
 const candidatosOrfaos=new Map();
 let configIce={
   iceServers:[
-    {urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]},
+    {urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302",
+           "stun:stun2.l.google.com:19302","stun:stun3.l.google.com:19302"]},
     {urls:"stun:stun.cloudflare.com:3478"},
+    {urls:"stun:global.stun.twilio.com:3478"},
+    {urls:"stun:stun.expressturn.com:3478"},
   ],
-  bundlePolicy:"max-bundle", rtcpMuxPolicy:"require", iceCandidatePoolSize:4,
+  bundlePolicy:"max-bundle", rtcpMuxPolicy:"require", iceCandidatePoolSize:8,
 };
 let icePronto=null;
 let testeRelay="não rodou ainda";
@@ -1591,8 +1688,9 @@ async function atualizarDiagnostico(){
 }
 async function atualizarDiagnosticoInner(el){
   const cabecalho="minha versão: "+VERSAO+" · sala: "+(eu.sala||"?")
-    +" · broker: "+(brokerAtual>=0?nomeBroker(BROKERS[brokerAtual]):"nenhum")
-    +" · sinalização: "+(cliente&&cliente.connected?"conectada":"caída")
+    +" · brokers: "+([...clientesSinal.entries()].filter(([,r])=>r.conectado)
+        .map(([u])=>nomeBroker(u)).join(", ")||"nenhum")
+    +" · sinalização: "+([...clientesSinal.values()].some(r=>r.conectado)?"conectada":"caída")
     +"\nrelay próprio: "+TURN_PROPRIO.servidor+" · autoteste: "+testeRelay;
   if(!pares.size){ el.textContent=cabecalho+"\nNenhuma ligação ainda. Entra na call com um amigo e volta aqui."; return; }
   const linhas=[cabecalho];
@@ -1630,42 +1728,80 @@ async function atualizarDiagnosticoInner(el){
   }
   el.textContent=linhas.join("\n\n");
 }
-function preferirCodec(transceiver){
+function preferirCodec(transceiver,ehTela){
   try{
     const caps=RTCRtpSender.getCapabilities && RTCRtpSender.getCapabilities("video");
     if(!caps || !transceiver.setCodecPreferences) return;
-    /* v18: VP8 primeiro — H264 negociado pode chegar preto (encoder de hardware
-     do Brave/webcam/tela); VP8 é o codec de vídeo mais compatível do WebRTC */
-    const ordem=["video/VP8","video/VP9","video/H264","video/AV1"];
+    /* v21: VP9 primeiro (mais qualidade por bit que VP8, ótimo pra tela
+       com texto). AV1 só na frente do VP8 quando há CPU de sobra —
+       AV1 por software em 1080p60 derrete notebook fraco (T480!) e a
+       transmissão vira slideshow; com poucos núcleos ele fica de reserva.
+       H264 por último: já chegou preto com encoder de hardware (v18).
+       Tela a 60fps: VP8 primeiro, VP9 1080p60 por software pesa demais. */
+    const nucleos=navigator.hardwareConcurrency||4;
+    const fpsTela=QUALIDADES[prefs.qualidade].tela.fps;
+    let ordem;
+    if(ehTela&&fpsTela>=60) ordem=["video/VP8","video/VP9","video/AV1","video/H264"];
+    else if(nucleos>=8)     ordem=["video/VP9","video/AV1","video/VP8","video/H264"];
+    else                    ordem=["video/VP9","video/VP8","video/AV1","video/H264"];
+    const rank=mime=>{
+      const i=ordem.indexOf(mime);
+      if(i>=0) return i;
+      if(/\/(rtx|red|ulpfec|flexfec)/i.test(mime)) return 50; /* auxiliares depois dos principais */
+      return 90;
+    };
     const ordenados=[...caps.codecs].sort((a,b)=>{
-      const ia=ordem.indexOf(a.mimeType), ib=ordem.indexOf(b.mimeType);
-      return (ia<0?99:ia)-(ib<0?99:ib);
+      const d=rank(a.mimeType)-rank(b.mimeType);
+      if(d) return d;
+      /* dentro do VP9: profile 0 (8 bits, leve) antes do profile 2 */
+      const pa=/profile-id=(\d+)/.exec(a.sdpFmtpLine||""), pb=/profile-id=(\d+)/.exec(b.sdpFmtpLine||"");
+      return (pa?+pa[1]:0)-(pb?+pb[1]:0);
     });
     transceiver.setCodecPreferences(ordenados);
   }catch(e){}
 }
-/* voz leve: Opus mono, teto de 48 kb/s e DTX (silêncio quase não gasta internet) */
+function preferirCodecAudio(transceiver){
+  try{
+    const caps=RTCRtpSender.getCapabilities && RTCRtpSender.getCapabilities("audio");
+    if(!caps || !transceiver.setCodecPreferences) return;
+    const rank=mime=>mime==="audio/opus"?0:(/\/(red|telephone-event)/i.test(mime)?50:90);
+    transceiver.setCodecPreferences([...caps.codecs].sort((a,b)=>rank(a.mimeType)-rank(b.mimeType)));
+  }catch(e){}
+}
+/* v21: Opus por seção de áudio do SDP.
+   1ª seção = microfone: mono, teto 64 kb/s (era 48), DTX ligado
+   (silêncio quase não gasta internet), FEC pra perda de pacote.
+   Demais seções = som da tela: ESTÉREO, teto 192 kb/s, DTX DESLIGADO
+   (DTX em música/jogo corta o som e soa robótico).
+   O fmtp do SDP é o que ESTE lado aceita receber; os dois lados em v21
+   liberam o teto maior um pro outro. Com lado antigo, vale o teto dele. */
 function ajustarSdp(descricao){
   if(!descricao||!descricao.sdp) return descricao;
-  let sdp=descricao.sdp;
-  const m=sdp.match(/a=rtpmap:(\d+) opus\/48000\/2/i);
-  if(m){
+  const partes=descricao.sdp.split(/(?=^m=)/m);
+  let secaoAudio=0;
+  const ajustadas=partes.map(secao=>{
+    if(!/^m=audio/.test(secao)) return secao;
+    const ehMic=secaoAudio++===0;
+    const m=secao.match(/a=rtpmap:(\d+) opus\/48000\/2/i);
+    if(!m) return secao;
     const pt=m[1];
-    const extras="usedtx=1;maxaveragebitrate=48000;stereo=0;sprop-stereo=0;useinbandfec=1";
+    const extras=ehMic
+      ? "usedtx=1;maxaveragebitrate=64000;stereo=0;sprop-stereo=0;useinbandfec=1"
+      : "usedtx=0;maxaveragebitrate=192000;stereo=1;sprop-stereo=1;useinbandfec=1";
     const linha=new RegExp("^a=fmtp:"+pt+" (.*)$","m");
-    if(linha.test(sdp)){
-      sdp=sdp.replace(linha,(inteira,params)=>{
+    if(linha.test(secao)){
+      return secao.replace(linha,(inteira,params)=>{
         const limpos=params.split(";").map(p=>p.trim())
           .filter(p=>p&&!/^(usedtx|maxaveragebitrate|stereo|sprop-stereo|useinbandfec)=/.test(p));
         return "a=fmtp:"+pt+" "+limpos.concat(extras.split(";")).join(";");
       });
-    } else {
-      sdp=sdp.replace(new RegExp("^(a=rtpmap:"+pt+" opus/48000/2.*)$","mi"),
-        "$1\r\na=fmtp:"+pt+" "+extras);
     }
-  }
-  return {type:descricao.type,sdp};
+    return secao.replace(new RegExp("^(a=rtpmap:"+pt+" opus/48000/2.*)$","mi"),
+      "$1\r\na=fmtp:"+pt+" "+extras);
+  });
+  return {type:descricao.type,sdp:ajustadas.join("")};
 }
+
 function criarPar(id,nome){
   const existente=pares.get(id);
   if(existente){ if(nome) existente.nome=nome; return existente; }
@@ -1679,6 +1815,7 @@ function criarPar(id,nome){
     analisador:null,statsAnterior:null,criadoEm:Date.now(),falhou:false,timerFalha:null,
     versao:"",avisouVersao:false,ultimaSinalizacao:0,ultimoTipoSinal:"",
     ultimoProgresso:Date.now(),watchdogTentativas:0,ultimoWatchdog:0,
+    fatorQualidade:1,statsAdapt:null,ultimoBitrateAplicado:0,
     diag:{tiposLocais:{},tiposRemotos:{},candidatosEnviados:0,candidatosRecebidos:0,
       descricoesEnviadas:0,descricoesRecebidas:0,ultimoErro:"",errosIce:{}},
     ...criarTile(nome,id), tileTela:null,
@@ -1703,7 +1840,8 @@ function criarPar(id,nome){
   const tAudio=pc.addTransceiver("audio",{direction:"sendrecv",streams:[streamLocal]});
   const tVideo=pc.addTransceiver("video",{direction:"sendrecv",streams:[streamLocal]});
   par.senderMic=tAudio.sender; par.senderCam=tVideo.sender;
-  preferirCodec(tVideo);
+  preferirCodecAudio(tAudio);
+  preferirCodec(tVideo,false);
   if(trackMic) par.senderMic.replaceTrack(trackMicEnvio||trackMic).catch(()=>{});
   if(trackCam&&eu.camOn) par.senderCam.replaceTrack(trackCam).catch(()=>{});
   if(streamTela) adicionarTelaAoPar(par);
@@ -1748,12 +1886,18 @@ function criarPar(id,nome){
   pc.oniceconnectionstatechange=()=>{
     const st=pc.iceConnectionState;
     if(st==="disconnected"){
-      setTimeout(()=>{ if(pares.get(id)===par && pc.iceConnectionState==="disconnected") reiniciarIce(par); },4000);
+      /* v21: caiu o caminho — ICE restart rápido (3s: queda curta de
+         Wi-Fi se resolve sozinha) e, se não voltar, outro em 10s.
+         O vigia recria o par se nem assim andar. */
+      setTimeout(()=>{ if(pares.get(id)===par && pc.iceConnectionState==="disconnected") reiniciarIce(par); },3000);
+      setTimeout(()=>{ if(pares.get(id)===par && pc.iceConnectionState==="disconnected") reiniciarIce(par,true); },10000);
     } else if(st==="failed"){ par.falhou=true; reiniciarIce(par); }
     atualizarPar(par); atualizarDiagnostico();
   };
   pc.onconnectionstatechange=()=>{
     if(pc.connectionState==="failed") reiniciarIce(par);
+    if(pc.connectionState==="disconnected")
+      setTimeout(()=>{ if(pares.get(id)===par && pc.connectionState==="disconnected") reiniciarIce(par); },3000);
     if(pc.connectionState==="connected"){
       par.falhou=false; par.watchdogTentativas=0; par.ultimoProgresso=Date.now();
       clearTimeout(par.timerFalha);
@@ -1793,9 +1937,9 @@ async function receberDescricao(par,descricao){
     atualizarDiagnostico();
   }
 }
-function reiniciarIce(par){
+function reiniciarIce(par,forcar){
   const agora=Date.now();
-  if(agora-par.ultimoRestart<5000) return;
+  if(!forcar&&agora-par.ultimoRestart<5000) return;
   par.ultimoRestart=agora;
   try{ par.pc.restartIce(); }catch(e){}
 }
@@ -1954,26 +2098,83 @@ function atualizarPar(par){
   par.qualidade.hidden=!prefs.stats;
 }
 
-/* limites de bitrate: qualidade boa gastando o mínimo */
-function limitarSender(sender,bps,fps,degradacao){
+/* limites de bitrate + adaptativo (v21)
+   O teto da qualidade é o ponto de partida. A cada 3s o adaptativo lê
+   as estatísticas reais da ligação (perda, atraso, banda disponível
+   estimada pelo navegador) e move par.fatorQualidade entre 0,2 e o
+   boost da qualidade (1,5×): rede boa = mais bitrate/fps/resolução;
+   rede apertada = desce antes de travar. Em grupo, o teto divide entre
+   os pares (malha: cada amigo é um envio separado no mesmo upload). */
+function limitarSender(sender,bps,fps,degradacao,escala){
   if(!sender||!sender.getParameters) return;
   try{
     const p=sender.getParameters();
     if(!p.encodings||!p.encodings.length) p.encodings=[{}];
-    p.encodings[0].maxBitrate=bps;
+    p.encodings[0].maxBitrate=Math.round(bps);
     if(fps) p.encodings[0].maxFramerate=fps;
+    if(escala) p.encodings[0].scaleResolutionDownBy=escala;
     if(degradacao) p.degradationPreference=degradacao;
     sender.setParameters(p).catch(()=>{});
   }catch(e){}
 }
+function divisorMalha(){
+  const n=pares.size;
+  return n<=2?1:1+0.3*(n-2);   /* 3 amigos: /1,3 · 4: /1,6 · 7: /2,5 */
+}
 function aplicarLimitesPar(par){
   const q=QUALIDADES[prefs.qualidade];
-  limitarSender(par.senderMic,48000);
-  limitarSender(par.senderCam,q.cam.bps,q.cam.fps,"maintain-framerate");
-  limitarSender(par.senderTelaVideo,q.tela.bps,q.tela.fps,"balanced");
-  limitarSender(par.senderTelaAudio,128000);
+  const f=par.fatorQualidade||1, div=divisorMalha();
+  limitarSender(par.senderMic,64000);
+  /* câmera: mantém fps, escala a resolução quando o fator cai */
+  const escalaCam=f>=0.85?1:(f>=0.6?1.5:(f>=0.4?2:3));
+  limitarSender(par.senderCam,q.cam.bps*f/div,
+    Math.max(12,Math.round(q.cam.fps*Math.min(1,f+0.15))),"maintain-framerate",escalaCam);
+  /* tela: mantém a resolução (texto legível), mexe em bitrate e fps */
+  const escalaTela=f>=0.55?1:(f>=0.35?1.5:2);
+  limitarSender(par.senderTelaVideo,q.tela.bps*f/div,
+    Math.max(10,Math.round(q.tela.fps*Math.min(1,0.35+0.65*f))),"maintain-resolution",escalaTela);
+  limitarSender(par.senderTelaAudio,192000);
 }
 function aplicarLimitesTodos(){ for(const par of pares.values()) aplicarLimitesPar(par); }
+async function ajustarQualidadeAdaptativa(){
+  if(!eu.naCall) return;
+  const q=QUALIDADES[prefs.qualidade];
+  const conexao=navigator.connection||{};
+  const tetoRede=(conexao.saveData||/2g/.test(conexao.effectiveType||""))?0.4:q.boost;
+  for(const par of pares.values()){
+    if(par.pc.connectionState!=="connected") continue;
+    try{
+      const rel=await par.pc.getStats();
+      let disponivel=0, rtt=null, perda=null, bytesVideo=0, pacotesVideo=0;
+      rel.forEach(r=>{
+        if(r.type==="candidate-pair"&&(r.nominated||r.selected)&&r.state==="succeeded"){
+          if(r.availableOutgoingBitrate) disponivel=r.availableOutgoingBitrate;
+          if(r.currentRoundTripTime!=null) rtt=r.currentRoundTripTime*1000;
+        }
+        if(r.type==="remote-inbound-rtp"&&r.kind==="video"){
+          if(r.fractionLost!=null) perda=r.fractionLost;
+          if(rtt==null&&r.roundTripTime!=null) rtt=r.roundTripTime*1000;
+        }
+        if(r.type==="outbound-rtp"&&r.kind==="video"&&!r.isRemote){
+          bytesVideo+=r.bytesSent||0; pacotesVideo+=r.packetsSent||0;
+        }
+      });
+      const agora=performance.now();
+      let enviandoBps=0;
+      if(par.statsAdapt&&agora>par.statsAdapt.tempo)
+        enviandoBps=(bytesVideo-par.statsAdapt.bytes)*8/((agora-par.statsAdapt.tempo)/1000);
+      par.statsAdapt={bytes:bytesVideo,tempo:agora};
+      const anterior=par.fatorQualidade;
+      const apertado=(perda!=null&&perda>0.05)||(rtt!=null&&rtt>400);
+      const folgado=(perda==null||perda<0.01)&&(rtt==null||rtt<220)
+        &&(!disponivel||!enviandoBps||disponivel>enviandoBps*1.35);
+      if(apertado) par.fatorQualidade=Math.max(0.2,anterior*0.7);
+      else if(folgado) par.fatorQualidade=Math.min(tetoRede,anterior*1.15);
+      else if(anterior>tetoRede) par.fatorQualidade=Math.max(tetoRede,anterior*0.85);
+      if(Math.abs(par.fatorQualidade-anterior)/anterior>0.04) aplicarLimitesPar(par);
+    }catch(e){}
+  }
+}
 
 /* ---------- transmitir a tela ---------- */
 function adicionarTelaAoPar(par){
@@ -1982,7 +2183,7 @@ function adicionarTelaAoPar(par){
   if(v&&!par.senderTelaVideo){
     par.senderTelaVideo=par.pc.addTrack(v,streamTela);
     const tr=par.pc.getTransceivers().find(t=>t.sender===par.senderTelaVideo);
-    if(tr){ tr.direction="sendrecv"; preferirCodec(tr); }
+    if(tr){ tr.direction="sendrecv"; preferirCodec(tr,true); }
   }
   if(a&&!par.senderTelaAudio) par.senderTelaAudio=par.pc.addTrack(a,streamTela);
   aplicarLimitesPar(par);
@@ -2271,6 +2472,7 @@ async function entrar(){
     await prepararIce();       /* TURN pronto antes de qualquer par nascer */
     await conectarSinalizacao();
   }catch(e){
+    encerrarSinalizacao();   /* não deixa broker reconectando em segundo plano */
     $("erroLobby").textContent="Não consegui conectar no serviço que apresenta vocês (internet ou bloqueio de rede). Confere a conexão e tenta de novo.";
     btn.disabled=false; btn.querySelector("span").textContent="Entrar na call";
     return;
@@ -2299,6 +2501,7 @@ async function entrar(){
   timerFala=setInterval(detectarFala,140);
   timerStats=setInterval(atualizarStats,4000);
   timerWatchdog=setInterval(vigiaConexao,3000);
+  timerAdaptativo=setInterval(ajustarQualidadeAdaptativa,3000);
   btn.disabled=false; btn.querySelector("span").textContent="Entrar na call";
   sincronizarUI(); atualizarPrevia();
   manterTelaAcesa(); atualizarSessaoMidia();
@@ -2309,9 +2512,9 @@ function sairDaCall(avisar){
   eu.naCall=false; eu.telando=null;
   pararTela();
   for(const id of [...pares.keys()]) removerPar(id);
-  if(cliente){ try{ cliente.end(true); }catch(e){} cliente=null; }
-  [timerPing,timerLimpeza,timerFala,timerStats,timerWatchdog].forEach(t=>t&&clearInterval(t));
-  timerPing=timerLimpeza=timerFala=timerStats=timerWatchdog=null;
+  encerrarSinalizacao();
+  [timerPing,timerLimpeza,timerFala,timerStats,timerWatchdog,timerAdaptativo].forEach(t=>t&&clearInterval(t));
+  timerPing=timerLimpeza=timerFala=timerStats=timerWatchdog=timerAdaptativo=null;
   if(tileLocal){ tileLocal.tile.remove(); tileLocal=null; }
   esconderTileTelaLocal();
   $("grade").innerHTML=""; $("mensagens").innerHTML="";
@@ -2411,8 +2614,17 @@ async function recuperarMidiaAoVoltar(){
   }
   if(recuperou){ anunciarEstado(); sincronizarUI(); toast("Voltou: microfone/câmera recuperados sem sair da call."); }
 }
+window.addEventListener("online",()=>{
+  if(!eu.naCall) return;
+  enviar({tipo:"ola",dados:estadoAtual()});
+  for(const par of pares.values())
+    if(par.pc.connectionState!=="connected") reiniciarIce(par,true);
+});
 document.addEventListener("visibilitychange",()=>{
-  if(document.visibilityState==="visible"){ recuperarMidiaAoVoltar(); verificarAtualizacaoSite(); }
+  if(document.visibilityState==="visible"){
+    recuperarMidiaAoVoltar(); verificarAtualizacaoSite();
+    if(eu.naCall) enviar({tipo:"ola",dados:estadoAtual()});
+  }
   /* hidden: o navegador pode pausar mic/câmera — nada a forçar aqui;
      a recuperação acontece ao voltar (acima). */
 });
@@ -2589,6 +2801,7 @@ $("selQualidade").addEventListener("change",async e=>{
     const v=streamTela.getVideoTracks()[0];
     if(v) v.applyConstraints({width:{max:q.tela.w},height:{max:q.tela.h},frameRate:{max:q.tela.fps}}).catch(()=>{});
   }
+  for(const par of pares.values()) par.fatorQualidade=1;
   aplicarLimitesTodos();
   toast("Qualidade ajustada pra "+e.target.selectedOptions[0].textContent.split("—")[0].trim()+".");
 });
