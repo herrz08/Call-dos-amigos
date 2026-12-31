@@ -397,7 +397,9 @@
   .toast{background:rgba(24,23,34,.94);border:1px solid var(--borda);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.5)}
   .avatar{box-shadow:0 4px 12px rgba(0,0,0,.35)}
   .avatar.falando{box-shadow:0 0 0 2px var(--verde),0 0 16px rgba(35,165,90,.55)}
-  #versaoCantinho{position:fixed;right:10px;bottom:calc(8px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));z-index:18;pointer-events:none;font-size:11px;font-weight:600;letter-spacing:.02em;color:rgba(196,181,253,.75);background:rgba(24,23,34,.55);border:1px solid rgba(167,139,250,.2);border-radius:999px;padding:2px 9px;backdrop-filter:blur(6px)}
+  .btn-parar-tela{position:absolute;right:10px;bottom:10px;z-index:5;background:#f23f43;color:#fff;border:0;border-radius:999px;padding:8px 14px;font-weight:700;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.45)}
+.btn-parar-tela:hover{background:#d92d31}
+#versaoCantinho{position:fixed;right:10px;bottom:calc(8px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));z-index:18;pointer-events:none;font-size:11px;font-weight:600;letter-spacing:.02em;color:rgba(196,181,253,.75);background:rgba(24,23,34,.55);border:1px solid rgba(167,139,250,.2);border-radius:999px;padding:2px 9px;backdrop-filter:blur(6px)}
   @media (max-width:760px){
     #versaoCantinho{right:8px;bottom:calc(92px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));font-size:10.5px;padding:2px 8px}
     #lobby{padding:14px 10px}
@@ -699,7 +701,7 @@
         <h2 id="tituloConfig">Configurações</h2>
         <p>Voz, vídeo e conexão do teu jeito</p>
       </div>
-      <span class="chip-versao-config" id="chipVersaoConfig">v21</span>
+      <span class="chip-versao-config" id="chipVersaoConfig">v22</span>
       <button class="btn-topo" id="btnFecharConfig" title="Fechar" aria-label="Fechar configurações"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div class="corpo-config">
@@ -738,6 +740,11 @@
         <button class="btn-secundario" id="btnTestarSom" type="button">Testar som</button>
       </div>
       <p class="ajuda" id="ajudaSaida">É por onde você ouve os amigos e o som das transmissões.</p>
+      <label for="rngVolVoz">Volume da voz dos amigos: <span id="valVolVoz">100%</span></label>
+      <input type="range" id="rngVolVoz" min="0" max="100" step="5" value="100">
+      <label for="rngVolTela">Volume do som da tela: <span id="valVolTela">100%</span></label>
+      <input type="range" id="rngVolTela" min="0" max="100" step="5" value="100">
+      <p class="ajuda">Voz e som da transmissão separados: abaixa o jogo/vídeo sem perder a voz, ou o contrário. Aplica na hora.</p>
 
       </section>
 
@@ -830,7 +837,7 @@
 const $ = (id) => document.getElementById(id);
 /* versão do site: trocar a cada publicação — aparece no diagnóstico e na
    presença, pra os dois lados conferirem que estão na mesma versão (Ctrl+F5) */
-const VERSAO = "21";
+const VERSAO = "22";
 $("versaoCantinho").textContent="v"+VERSAO;
 $("chipVersaoConfig").textContent="v"+VERSAO;
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
@@ -841,14 +848,14 @@ const eu = {
   nome: "", sala: "", naCall: false,
   micOn: true, camOn: false, telaOn: false, surdo: false, telando: null, entrouEm: 0,
 };
-const prefs = { micId:"", camId:"", saidaId:"", qualidade:"normal", eco:true, ruido:true, ganho:true, volMic:100, facing:"user", stats:false, telaAcesa:(window.matchMedia&&matchMedia("(pointer:coarse)").matches)||/Android|iPhone|iPad/i.test(navigator.userAgent) };
+const prefs = { micId:"", camId:"", saidaId:"", qualidade:"normal", eco:true, ruido:true, ganho:true, volMic:100, volVoz:100, volTela:100, facing:"user", stats:false, telaAcesa:(window.matchMedia&&matchMedia("(pointer:coarse)").matches)||/Android|iPhone|iPad/i.test(navigator.userAgent) };
 /* v21: tetos maiores — quem manda no bitrate real é o adaptativo
    (ajustarQualidadeAdaptativa), que sobe até 1,5× o teto se a rede
    aguentar e desce rápido se perder pacote/atrasar. Econômica não sobe. */
 const QUALIDADES = {
-  economica:{ cam:{w:640,h:360,fps:24,bps:600000},   tela:{w:1280,h:720,fps:30,bps:1800000},  boost:1 },
-  normal:   { cam:{w:1280,h:720,fps:30,bps:1800000}, tela:{w:1920,h:1080,fps:30,bps:4500000}, boost:1.5 },
-  alta:     { cam:{w:1920,h:1080,fps:30,bps:3500000},tela:{w:1920,h:1080,fps:60,bps:8000000}, boost:1.5 },
+  economica:{ cam:{w:640,h:360,fps:24,bps:600000},   tela:{w:1280,h:720,fps:30,bps:2200000},  boost:1 },
+  normal:   { cam:{w:1280,h:720,fps:30,bps:1800000}, tela:{w:1920,h:1080,fps:30,bps:6000000}, boost:1.5 },
+  alta:     { cam:{w:1920,h:1080,fps:30,bps:3500000},tela:{w:1920,h:1080,fps:60,bps:10000000}, boost:1.5 },
 };
 const MAX_PESSOAS = 8;
 
@@ -977,7 +984,11 @@ function mostrarConvite(codigo){
 
 /* ---------- captura de mídia ---------- */
 function restricoesMic(){
-  const a={ echoCancellation:prefs.eco, noiseSuppression:prefs.ruido, autoGainControl:prefs.ganho, channelCount:1 };
+  const a={ echoCancellation:prefs.eco, noiseSuppression:prefs.ruido, autoGainControl:prefs.ganho, channelCount:1,
+    voiceIsolation:prefs.ruido,
+    googEchoCancellation:prefs.eco, googNoiseSuppression:prefs.ruido,
+    googAutoGainControl:prefs.ganho, googHighpassFilter:true,
+    googTypingNoiseDetection:prefs.ruido };
   if(prefs.micId) a.deviceId={exact:prefs.micId};
   return a;
 }
@@ -1281,6 +1292,11 @@ function mostrarTileTelaLocal(){
   tileTelaLocal.av.hidden=true; tileTelaLocal.video.hidden=false;
   tileTelaLocal.video.srcObject=streamTela; tocarVideo(tileTelaLocal.video);
   tileTelaLocal.etiqueta.innerHTML=etiquetaHTML("Sua tela",{mic:true,tela:true},"");
+  const btnParar=document.createElement("button");
+  btnParar.type="button"; btnParar.className="btn-parar-tela";
+  btnParar.textContent="⏹ Parar transmissão";
+  btnParar.addEventListener("click",e=>{ e.stopPropagation(); pararTela(); });
+  tileTelaLocal.tile.appendChild(btnParar);
   $("grade").prepend(tileTelaLocal.tile);
 }
 function esconderTileTelaLocal(){
@@ -1815,15 +1831,15 @@ function criarPar(id,nome){
     analisador:null,statsAnterior:null,criadoEm:Date.now(),falhou:false,timerFalha:null,
     versao:"",avisouVersao:false,ultimaSinalizacao:0,ultimoTipoSinal:"",
     ultimoProgresso:Date.now(),watchdogTentativas:0,ultimoWatchdog:0,
-    fatorQualidade:1,statsAdapt:null,ultimoBitrateAplicado:0,
+    fatorQualidade:1.25,statsAdapt:null,ultimoBitrateAplicado:0,
     diag:{tiposLocais:{},tiposRemotos:{},candidatosEnviados:0,candidatosRecebidos:0,
       descricoesEnviadas:0,descricoesRecebidas:0,ultimoErro:"",errosIce:{}},
     ...criarTile(nome,id), tileTela:null,
   };
   par.audioMic=document.createElement("audio");
-  par.audioMic.autoplay=true; par.audioMic.dataset.remoto="1"; par.audioMic.hidden=true;
+  par.audioMic.autoplay=true; par.audioMic.dataset.remoto="1"; par.audioMic.dataset.tipo="voz"; par.audioMic.hidden=true;
   par.audioTela=document.createElement("audio");
-  par.audioTela.autoplay=true; par.audioTela.dataset.remoto="1"; par.audioTela.hidden=true;
+  par.audioTela.autoplay=true; par.audioTela.dataset.remoto="1"; par.audioTela.dataset.tipo="tela"; par.audioTela.hidden=true;
   par.tile.append(par.audioMic,par.audioTela);
   $("grade").appendChild(par.tile);
   pares.set(id,par);
@@ -2058,17 +2074,21 @@ function reorganizarTracks(par){
   atualizarPar(par);
   atualizarTelando();
 }
-/* áudio recebido: volume SEMPRE 1, transmitindo ou não — voz dos amigos
-   nunca some nem abaixa por causa da transmissão (sem ducking, sem WebAudio
-   no caminho remoto). Só o ensurdecer muta. */
+/* áudio recebido: voz e som da tela com volumes SEPARADOS (v22, pedido
+   do ruzzy), sem ducking automático e sem WebAudio no caminho remoto.
+   Padrão 100/100 = comportamento antigo. Só o ensurdecer muta tudo. */
+function volumeRecebido(el){
+  const v=(el.dataset.tipo==="tela"?prefs.volTela:prefs.volVoz)/100;
+  return clamp(v,0,1);
+}
 function aplicarMuteRecebido(){
   document.querySelectorAll("audio[data-remoto]").forEach(el=>{
-    el.muted=eu.surdo; el.volume=1;
+    el.muted=eu.surdo; el.volume=volumeRecebido(el);
     if(el.srcObject&&!eu.surdo) el.play().catch(()=>{});
   });
 }
 function tocarAudio(el){
-  el.muted=eu.surdo; el.volume=1;
+  el.muted=eu.surdo; el.volume=volumeRecebido(el);
   aplicarSaida(el);
   if(el.srcObject) el.play().catch(()=>{
     banner("O navegador segurou o som da call.",true);
@@ -2105,12 +2125,14 @@ function atualizarPar(par){
    boost da qualidade (1,5×): rede boa = mais bitrate/fps/resolução;
    rede apertada = desce antes de travar. Em grupo, o teto divide entre
    os pares (malha: cada amigo é um envio separado no mesmo upload). */
-function limitarSender(sender,bps,fps,degradacao,escala){
+function limitarSender(sender,bps,fps,degradacao,escala,prioridade){
   if(!sender||!sender.getParameters) return;
   try{
     const p=sender.getParameters();
     if(!p.encodings||!p.encodings.length) p.encodings=[{}];
     p.encodings[0].maxBitrate=Math.round(bps);
+    p.encodings[0].minBitrate=Math.round(bps*0.35);
+    if(prioridade){ p.encodings[0].priority=prioridade; p.encodings[0].networkPriority=prioridade; }
     if(fps) p.encodings[0].maxFramerate=fps;
     if(escala) p.encodings[0].scaleResolutionDownBy=escala;
     if(degradacao) p.degradationPreference=degradacao;
@@ -2132,7 +2154,7 @@ function aplicarLimitesPar(par){
   /* tela: mantém a resolução (texto legível), mexe em bitrate e fps */
   const escalaTela=f>=0.55?1:(f>=0.35?1.5:2);
   limitarSender(par.senderTelaVideo,q.tela.bps*f/div,
-    Math.max(10,Math.round(q.tela.fps*Math.min(1,0.35+0.65*f))),"maintain-resolution",escalaTela);
+    Math.max(10,Math.round(q.tela.fps*Math.min(1,0.35+0.65*f))),"maintain-resolution",escalaTela,"high");
   limitarSender(par.senderTelaAudio,192000);
 }
 function aplicarLimitesTodos(){ for(const par of pares.values()) aplicarLimitesPar(par); }
@@ -2167,9 +2189,9 @@ async function ajustarQualidadeAdaptativa(){
       const anterior=par.fatorQualidade;
       const apertado=(perda!=null&&perda>0.05)||(rtt!=null&&rtt>400);
       const folgado=(perda==null||perda<0.01)&&(rtt==null||rtt<220)
-        &&(!disponivel||!enviandoBps||disponivel>enviandoBps*1.35);
+        &&(!disponivel||!enviandoBps||disponivel>enviandoBps*1.2);
       if(apertado) par.fatorQualidade=Math.max(0.2,anterior*0.7);
-      else if(folgado) par.fatorQualidade=Math.min(tetoRede,anterior*1.15);
+      else if(folgado) par.fatorQualidade=Math.min(tetoRede,anterior*1.25);
       else if(anterior>tetoRede) par.fatorQualidade=Math.max(tetoRede,anterior*0.85);
       if(Math.abs(par.fatorQualidade-anterior)/anterior>0.04) aplicarLimitesPar(par);
     }catch(e){}
@@ -2801,7 +2823,7 @@ $("selQualidade").addEventListener("change",async e=>{
     const v=streamTela.getVideoTracks()[0];
     if(v) v.applyConstraints({width:{max:q.tela.w},height:{max:q.tela.h},frameRate:{max:q.tela.fps}}).catch(()=>{});
   }
-  for(const par of pares.values()) par.fatorQualidade=1;
+  for(const par of pares.values()) par.fatorQualidade=1.25;
   aplicarLimitesTodos();
   toast("Qualidade ajustada pra "+e.target.selectedOptions[0].textContent.split("—")[0].trim()+".");
 });
@@ -2811,6 +2833,10 @@ $("chkRuido").addEventListener("change",e=>{ prefs.ruido=e.target.checked;
   aplicarPrefsMic(prefs.ruido?"Supressão de ruído ligada.":"Supressão de ruído desligada."); });
 $("chkGanho").addEventListener("change",e=>{ prefs.ganho=e.target.checked;
   aplicarPrefsMic(prefs.ganho?"Ganho automático ligado.":"Ganho automático desligado."); });
+$("rngVolVoz").addEventListener("input",e=>{ prefs.volVoz=Number(e.target.value)||0;
+  $("valVolVoz").textContent=prefs.volVoz+"%"; aplicarMuteRecebido(); });
+$("rngVolTela").addEventListener("input",e=>{ prefs.volTela=Number(e.target.value)||0;
+  $("valVolTela").textContent=prefs.volTela+"%"; aplicarMuteRecebido(); });
 $("rngVolMic").addEventListener("input",e=>{ prefs.volMic=Number(e.target.value)||0; aplicarVolumeMic();
   if(!ganhoMic&&trackMic) definirMic(trackMic); });   // cria a cadeia de volume se ainda não existia
 $("chkStats").addEventListener("change",e=>{

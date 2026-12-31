@@ -2,7 +2,7 @@
    Cache só da casca (index/manifest/ícones); a call em si é WebRTC ao vivo
    e nunca passa por cache. Rede primeiro pro index: versão nova entra
    sem esperar; cache é só reserva offline da página. */
-const CACHE = "call-dos-amigos-v21";
+const CACHE = "call-dos-amigos-v22";
 const CASCA = ["./", "index.html", "manifest.webmanifest", "icone.svg"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CASCA)).then(() => self.skipWaiting()));
